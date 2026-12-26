@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "item",
+    "baseline",
+    "search",
+    "known",
+    "gap",
+    "sources",
+    "candidates",
+    "decision"
+  ],
+  "properties": {
+    "status": {
+      "const": "proposal"
+    },
+    "item": {
+      "anyOf": [
+        {"$ref": "#/$defs/id"},
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "baseline": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "sites",
+        "queries",
+        "log"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "prefer",
+            "only",
+            "offline"
+          ]
+        },
+        "sites": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/text"},
+          "uniqueItems": true
+        },
+        "queries": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/text"},
+          "uniqueItems": true
+        },
+        "log": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/event"}
+        }
+      }
+    },
+    "known": {
+      "type": "string"
+    },
+    "gap": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/paper"}
+    },
+    "candidates": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/candidate"}
+    },
+    "decision": {
+      "anyOf": [
+        {"$ref": "#/$defs/decision"},
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "date",
+        "stage",
+        "site",
+        "query",
+        "status",
+        "note"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "stage": {
+          "enum": [
+            "discover",
+            "check"
+          ]
+        },
+        "site": {"$ref": "#/$defs/text"},
+        "query": {"$ref": "#/$defs/text"},
+        "status": {
+          "enum": [
+            "found",
+            "blocked",
+            "empty"
+          ]
+        },
+        "note": {"$ref": "#/$defs/text"}
+      }
+    },
+    "paper": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "via",
+        "title",
+        "credit",
+        "url",
+        "level",
+        "location",
+        "finding",
+        "limit"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "via": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"},
+        "credit": {"$ref": "#/$defs/text"},
+        "url": {"$ref": "#/$defs/text"},
+        "level": {
+          "enum": [
+            "abstract",
+            "excerpt",
+            "full"
+          ]
+        },
+        "location": {"$ref": "#/$defs/text"},
+        "finding": {"$ref": "#/$defs/text"},
+        "limit": {"$ref": "#/$defs/text"}
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "problem",
+        "mechanism",
+        "refs",
+        "cost",
+        "risk",
+        "test"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/text"},
+        "problem": {"$ref": "#/$defs/text"},
+        "mechanism": {"$ref": "#/$defs/text"},
+        "refs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/id"},
+          "uniqueItems": true
+        },
+        "cost": {"$ref": "#/$defs/text"},
+        "risk": {"$ref": "#/$defs/text"},
+        "test": {"$ref": "#/$defs/text"}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route",
+        "selected",
+        "rationale",
+        "hypothesis",
+        "overlap",
+        "pilot",
+        "controls",
+        "stop",
+        "fit",
+        "bridge"
+      ],
+      "properties": {
+        "route": {
+          "enum": [
+            "combine",
+            "single",
+            "strengthen",
+            "defer"
+          ]
+        },
+        "selected": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/id"},
+          "uniqueItems": true
+        },
+        "rationale": {"$ref": "#/$defs/text"},
+        "hypothesis": {"$ref": "#/$defs/text"},
+        "overlap": {"$ref": "#/$defs/text"},
+        "pilot": {"$ref": "#/$defs/text"},
+        "controls": {"$ref": "#/$defs/text"},
+        "stop": {"$ref": "#/$defs/text"},
+        "fit": {"$ref": "#/$defs/text"},
+        "bridge": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

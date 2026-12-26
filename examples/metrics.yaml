@@ -1,0 +1,6 @@
+metrics:
+  - {name: 延迟, unit: ms, direction: min, mode: relative_percent}
+tables:
+  - source: S1
+    format: sheet
+    columns: {metric: 指标, before: 原值, after: 现值, method: 方案, scenario: 工况}

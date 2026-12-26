@@ -1,0 +1,4 @@
+interface:
+  display_name: "工科学位论文写作"
+  short_description: "按学校模板逐节写工科论文，检索文献、分析研究设想并核验数据与格式"
+  default_prompt: "请用 $engineering-thesis-skill 识别当前论文项目，解析我提供的模板和研究材料，先列出规范、冲突与建议大纲。"

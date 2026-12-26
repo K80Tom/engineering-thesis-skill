@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction": {
+            "enum": [
+              "max",
+              "min"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "absolute",
+              "percentage_point",
+              "relative_percent"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "direction",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "const": "sheet"
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1
+              },
+              "columns": {
+                "type": "object",
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "before": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "after": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "baseline": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "method": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "scenario": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reported": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "group": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "metric",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "source",
+              "format",
+              "columns"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "format": {
+                "const": "grouped_pdf"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "header_lines": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "header_order": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "group_prefix": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseline_prefix": {
+                "type": "string",
+                "minLength": 1
+              },
+              "result_prefix": {
+                "type": "string",
+                "minLength": 1
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "skip_columns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "constant_columns": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "expected_groups": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "source",
+              "format",
+              "page",
+              "header_lines",
+              "header_order",
+              "baseline_prefix",
+              "result_prefix",
+              "metrics",
+              "scenarios",
+              "expected_groups"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "metrics",
+    "tables"
+  ],
+  "additionalProperties": false
+}

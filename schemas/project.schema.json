@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "school": {
+      "type": "string"
+    },
+    "degree": {
+      "type": "string"
+    },
+    "discipline": {
+      "type": "string"
+    },
+    "degree_type": {
+      "type": "string"
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "algorithm",
+          "software-system",
+          "engineering-design",
+          "modeling-simulation",
+          "experimental-research"
+        ]
+      },
+      "minItems": 0
+    },
+    "target_han": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "manuscript": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sources": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[RS][0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "rule",
+              "study"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "preferences": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "minLength": 1
+        },
+        "review_first": {
+          "type": "boolean"
+        },
+        "preserve_styles": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "language",
+        "review_first",
+        "preserve_styles"
+      ],
+      "additionalProperties": false
+    },
+    "body_start": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "version",
+    "title",
+    "school",
+    "degree",
+    "discipline",
+    "degree_type",
+    "domains",
+    "target_han",
+    "manuscript",
+    "sources",
+    "preferences"
+  ],
+  "additionalProperties": false
+}

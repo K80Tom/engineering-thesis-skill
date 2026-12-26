@@ -1,0 +1,12 @@
+items:
+  - id: queue
+    title: 消息队列
+    type: software-system
+    sources: [S1]
+    problem: 高负载请求处理延迟是否下降
+    methods: [比较不同负载下两种配置的响应延迟]
+    evidence:
+      - {source: S1, at: row 3, quote: 高负载, claim: 表中包含高负载测试行}
+    limits: [未提供测试环境和重复次数]
+warnings:
+  - 虚构教学数据，不能作为真实论文的研究证据。
