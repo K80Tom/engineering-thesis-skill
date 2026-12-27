@@ -15,6 +15,17 @@
       "basis": {
         "type": "string",
         "minLength": 1
+      },
+      "source_hashes": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {
+          "pattern": "^R[0-9]+$"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
       }
     },
     "required": [

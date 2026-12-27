@@ -27,6 +27,18 @@
               "percentage_point",
               "relative_percent"
             ]
+          },
+          "input_scale": {
+            "enum": [
+              "auto",
+              "percent",
+              "fraction"
+            ]
+          },
+          "reported_decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 12
           }
         },
         "required": [
@@ -96,6 +108,10 @@
                   "group": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "item": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -104,6 +120,10 @@
                   "after"
                 ],
                 "additionalProperties": false
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
               }
             },
             "required": [
@@ -186,6 +206,10 @@
               "expected_groups": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
               }
             },
             "required": [

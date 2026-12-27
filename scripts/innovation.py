@@ -95,6 +95,21 @@ def verify(d):
         urls.add(key)
     for idea in candidates.values():
         check(set(idea["refs"]) <= papers.keys(), "候选方案引用未知文献")
+    seen = set()
+    for row in d.get("comparisons", []):
+        key = (row["candidate"], row["paper"])
+        check(key not in seen, "同一候选与文献请合并记录")
+        seen.add(key)
+        check(
+            key[0] in candidates and key[1] in candidates[key[0]]["refs"],
+            "近邻比较必须指向候选已引用的文献",
+        )
+        if "check" in row:
+            event = logs.get(row["check"], {})
+            check(
+                event.get("stage") == "check" and event.get("status") == "found",
+                "近邻复查须指向第二轮有效命中",
+            )
     a = d["decision"]
     if candidates or a:
         check(d["known"].strip() and d["gap"].strip(), "先说明已有证据与待核实问题")
@@ -157,12 +172,37 @@ def render(d, cfg, paths):
             ]
         )
         for label, key in [
+            ("研究价值", "value"),
+            ("证据可信程度", "confidence"),
             ("所需资源", "cost"),
             ("主要风险", "risk"),
             ("如何初验", "test"),
         ]:
-            lines.append(f"- **{label}**　{plain(c[key])}")
+            if key in c:
+                lines.append(f"- **{label}**　{plain(c[key])}")
         lines.extend([f"- **相关依据**　{refs}", ""])
+    papers = by_id(d["sources"])
+    if d.get("comparisons"):
+        lines.extend(["## 最接近的工作与待核实差异", ""])
+    for row in d.get("comparisons", []):
+        level = papers[row["paper"]]["level"]
+        lines.extend([f"### {row['candidate']} 与 {row['paper']}", ""])
+        for key, label in [
+            ("problem", "问题"),
+            ("signal", "信号来源"),
+            ("mechanism", "具体操作"),
+            ("target", "作用对象"),
+            ("scope", "适用前提"),
+            ("evidence", "原文位置"),
+            ("difference", "候选差异"),
+            ("uncertainty", "尚待核实"),
+        ]:
+            lines.append(f"- {label}　{plain(row[key])}")
+        if row.get("check"):
+            lines.append("- 复查记录　" + row["check"])
+        if level != "full":
+            lines.append("- 未读全文，仅能初筛相似性，不能排除技术重合。")
+        lines.append("")
     if a:
         route = {
             "combine": "融合验证",

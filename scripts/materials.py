@@ -21,17 +21,19 @@ def clean(s):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s))
 
 
-def read_table(p):
+def read_table(p, *, with_formats=False):
     p = Path(p)
     if p.suffix.lower() == ".xlsx":
         book = load_workbook(p, read_only=True, data_only=True)
         try:
             for sheet in book:
-                for i, row in enumerate(sheet.values, 1):
-                    yield (
-                        f"{sheet.title}!{i}",
-                        ["" if x is None else str(x) for x in row],
-                    )
+                for i, row in enumerate(sheet.iter_rows(), 1):
+                    values = ["" if c.value is None else str(c.value) for c in row]
+                    record = (f"{sheet.title}!{i}", values)
+                    # Keep raw strings for locators. Only the calculator needs formats.
+                    if with_formats:
+                        record += ([c.number_format or "" for c in row],)
+                    yield record
         finally:
             book.close()
     else:
@@ -39,7 +41,8 @@ def read_table(p):
             for i, row in enumerate(
                 csv.reader(f, delimiter="\t" if p.suffix.lower() == ".tsv" else ","), 1
             ):
-                yield f"row {i}", row
+                record = (f"row {i}", row)
+                yield record + ([""] * len(row),) if with_formats else record
 
 
 def lines(p, page_number=None):

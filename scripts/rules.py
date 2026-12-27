@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from materials import clean, layout, lines
+from materials import clean, fingerprint, layout, lines
 
 TOPICS = {
     "abstract.zh": r"中文摘要|摘要正文|摘\s*要",
@@ -14,7 +14,7 @@ TOPICS = {
     "references": r"参考文献|引文|引用",
     "figures": r"图题|表题|图、表|三线表|公式",
     "headings": r"一[级級]标题|二级标题|三级标题|章标题",
-    "pages": r"页眉|页脚|页码|纸型|纸张|页边距",
+    "pages": r"页眉|页脚|页码|纸型|纸张|页边距|[单双]面印刷",
     "blind": r"盲审|匿名评审|隐去",
 }
 NUMBER = r"(\d+(?:\.\d+)?)(万)?"
@@ -42,7 +42,28 @@ def bound(s):
     return limits if any(x is not None for x in limits) else None
 
 
-def extract(path, source, degree):
+DEGREE_TYPES = {
+    "学术": r"学术(?:型|学位|硕士|博士)|学硕",
+    "专业": r"专业(?:型|学位|硕士|博士)|专硕",
+}
+
+
+def degree_kinds(text):
+    return {k for k, pattern in DEGREE_TYPES.items() if re.search(pattern, text)}
+
+
+def negated(part, keyword):
+    # Test the local instruction, not a preceding clause ("不少于…，应加粗").
+    for clause in re.split("[,、]", part):
+        if keyword in clause and re.search(
+            r"不(?!少于|低于|超过|多于)|禁止|禁用|严禁|无需|无须|免用|取消|切勿|请勿|不得",
+            clause,
+        ):
+            return True
+    return False
+
+
+def extract(path, source, degree, degree_type=""):
     facts = []
     notes = []
     section = ""
@@ -94,11 +115,23 @@ def extract(path, source, degree):
         if re.match(r"^(关键词|关键字):", s):
             section = "keywords.zh"
         for part in re.split(
-            "[。;]|,(?=(?:[中英]文摘要|关键词|关键字|正文(?:字数|不少于|不超过)|博士|硕士|本科))|(?=(?:博士|硕士|本科)(?:学位)?论文)",
+            "[。;]|,(?=(?:[中英]文摘要|关键词|关键字|正文(?:字数|不少于|不超过)|博士|硕士|本科|学术|专业学位|专硕|学硕))",
             s,
         ):
             if not part:
                 continue
+            kinds = degree_kinds(part)
+            if kinds and (len(kinds) > 1 or not degree_kinds(degree_type)):
+                issues.append(f"{source} {loc} 需确认适用学位类别：{part[:100]}")
+                continue
+            if kinds and not kinds.intersection(degree_kinds(degree_type)):
+                continue
+            if re.search(r"除.+外|例外|另有规定|视情况|特殊情况", part):
+                if tags:
+                    issues.append(f"{source} {loc} 例外范围需核实：{part[:100]}")
+                # Text-only checks already exclude titles; keep a stated body default.
+                if not re.search(r"除[^,]*外,(?:正文文字均|全文一律)", part):
+                    continue
             scopes = [d for d in ("硕士", "博士", "本科") if d in part]
             if scopes and degree and degree not in scopes:
                 continue
@@ -130,22 +163,35 @@ def extract(path, source, degree):
                         issues.append(f"{source} {loc} 字段范围需复核")
                     else:
                         emit(field, measured, part)
-            if "三线表" in part and re.search("一律|应|采用|使用", part):
-                emit("tables.style", "三线表", part)
-            if "上角标" in part and "参考文献" in part:
-                emit("references.mark", "上角标", part)
-            if "先后顺序" in part and "序号" in part:
-                emit("references.order", "首次引用顺序", part)
-            if "纸型" in part and "A4" in part.upper():
-                emit("pages.paper", "A4", part)
-            if "双面印刷" in part:
-                emit("pages.print", "双面", part)
-            if "分章连续编号" in part:
-                emit("figures.numbering", "分章连续编号", part)
-            if "罗马数字" in part and "页码" in part:
-                emit("pages.front_numbering", "罗马数字", part)
-            if "无网格" in part:
-                emit("body.grid", False, part)
+
+            def option(keyword, key, value):
+                if keyword not in part:
+                    return
+                if negated(part, keyword):
+                    issues.append(
+                        f"{source} {loc} {key} 有否定限制，核对原文：{part[:100]}"
+                    )
+                else:
+                    emit(key, value, part)
+
+            if re.search("一律|应|采用|使用|禁止|禁用", part):
+                option("三线表", "tables.style", "三线表")
+            if "参考文献" in part:
+                option("上角标", "references.mark", "上角标")
+            if re.search("序号|编号|编码|参考文献|引文", part):
+                order = re.search(
+                    r"先后顺序|首次(?:引用|出现|引述)(?:的)?顺序|顺序编码", part
+                )
+                if order:
+                    option(order[0], "references.order", "首次引用顺序")
+            if "纸型" in part:
+                option("A4" if "A4" in part else "a4", "pages.paper", "A4")
+            option("双面印刷", "pages.print", "双面")
+            option("单面印刷", "pages.print", "单面")
+            option("分章连续编号", "figures.numbering", "分章连续编号")
+            if "页码" in part:
+                option("罗马数字", "pages.front_numbering", "罗马数字")
+            option("无网格", "body.grid", False)
             zone = section
             if re.match(r"(?i)^KEYWORDS?:", part):
                 zone = "keywords.en"
@@ -162,26 +208,25 @@ def extract(path, source, degree):
                 zone = "abstract.zh"
             elif "全文" in part or "正文:" in part or "字距和行距" in part:
                 zone = "body"
-            for k, label in enumerate(("一级标题:", "二级标题:", "三级标题:"), 1):
+            for k, label in enumerate(("一级标题", "二级标题", "三级标题"), 1):
                 if label in part:
                     zone = "heading." + str(k)
             if not zone:
                 continue
-            if "空两个字符" in part or "缩进2字符" in part:
-                emit(zone + ".indent_chars", 2, part)
-            if "顶格" in part:
-                emit(zone + ".indent_chars", 0, part)
+            for keyword in ("空两个字符", "缩进2字符"):
+                option(keyword, zone + ".indent_chars", 2)
+            option("顶格", zone + ".indent_chars", 0)
             spacing = re.search(r"(\d+(?:\.\d+)?)倍行距", part)
             if spacing:
-                emit(zone + ".line_spacing", float(spacing[1]), part)
+                option(spacing[0], zone + ".line_spacing", float(spacing[1]))
             font = re.search("黑体|宋体|楷体|仿宋|微软雅黑|TimesNewRoman", part, re.I)
             if font:
-                emit(
+                option(
+                    font[0],
                     zone + ".font",
                     "Times New Roman"
                     if font[0].lower() == "timesnewroman"
                     else font[0],
-                    part,
                 )
             if "TimesNewRoma" in part and "TimesNewRoman" not in part:
                 issues.append(f"{source} {loc} 英文字体拼写不完整，核对实际样式")
@@ -197,14 +242,17 @@ def extract(path, source, degree):
             }
             for k, size in sizes.items():
                 if k in part:
-                    emit(zone + ".size_pt", size, part)
+                    option(k, zone + ".size_pt", size)
                     break
-            if "加粗" in part or "加黑" in part:
-                emit(zone + ".bold", True, part)
-            if "居中" in part:
-                emit(zone + ".alignment", "center", part)
-            if "左对齐" in part:
-                emit(zone + ".alignment", "left", part)
+            for keyword in ("加粗", "加黑"):
+                if re.search(
+                    r"(?:不|不得|无需|禁止|不应|取消)(?:使用|采用)?" + keyword, part
+                ):
+                    emit(zone + ".bold", False, part)
+                else:
+                    option(keyword, zone + ".bold", True)
+            option("居中", zone + ".alignment", "center")
+            option("左对齐", zone + ".alignment", "left")
     return facts, notes, issues
 
 
@@ -218,6 +266,21 @@ def resolve(facts, decisions):
     for k, items in groups.items():
         if all(i["value"] == items[0]["value"] for i in items):
             active[k] = items[0]["value"]
+        elif (
+            k.endswith((".count", ".length")) and len({i["source"] for i in items}) == 1
+        ):
+            # Merge a split lower/upper bound only within a single unambiguous source.
+            spans = {tuple(i["value"]) for i in items}
+            lo = {a for a, b in spans if a is not None}
+            hi = {b for a, b in spans if b is not None}
+            if (
+                all(None in span for span in spans)
+                and len(lo) == len(hi) == 1
+                and min(lo) <= max(hi)
+            ):
+                active[k] = [min(lo), max(hi)]
+            else:
+                conflicts[k] = items
         else:
             conflicts[k] = items
     for k, v in decisions.items():
@@ -228,19 +291,31 @@ def resolve(facts, decisions):
     return active, conflicts
 
 
-def parse_all(paths, degree, decisions):
+def parse_all(paths, degree, decisions, degree_type=""):
     facts = []
     notes = []
     layouts = {}
     issues = []
     for sid, p in paths.items():
-        f, n, i = extract(p, sid, degree)
+        f, n, i = extract(p, sid, degree, degree_type)
         facts.extend(f)
         notes.extend(n)
         issues.extend(i)
         if Path(p).suffix.lower() == ".docx":
             layouts[sid] = layout(p)
-    active, conflicts = resolve(facts, decisions)
+    valid = {}
+    for key, choice in decisions.items():
+        if any(
+            k not in paths or fingerprint(paths[k]) != digest
+            for k, digest in choice.get("source_hashes", {}).items()
+        ):
+            issues.append(f"{key} 人工依据已变化，暂停旧决定并重新核对")
+        else:
+            valid[key] = choice
+    active, conflicts = resolve(facts, valid)
+    for key in decisions.keys() - valid.keys():
+        active.pop(key, None)
+        conflicts[key] = [f for f in facts if f["key"] == key]
     return dict(
         active=active,
         conflicts=conflicts,
@@ -248,5 +323,5 @@ def parse_all(paths, degree, decisions):
         clauses=notes,
         observed_layout=layouts,
         issues=issues,
-        decisions=decisions,
+        decisions=valid,
     )

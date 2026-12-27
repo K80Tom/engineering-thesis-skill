@@ -12,9 +12,13 @@
 | --- | --- | --- |
 | 看懂学校要求 | 学校 Word 模板、学院 PDF 规范、学位类型 | 带原文位置的规则清单，区分硬性要求、模板示例和冲突项 |
 | 把研究工作整理成目录 | 小论文、开题报告、设计说明或实验记录 | 每章要回答的问题、可用证据、建议结构和篇幅 |
+| 小论文转章节 | 已有论文、贡献归属和目录 | 每项工作的作用、共用内容、章首问题与章末结论 |
+| 写绪论与研究现状 | 研究问题、可用文献或检索范围 | 按技术路线比较机制、前提、结果与研究缺口 |
+| 跨章节核对 | 论点记录、术语和符号 | 依据变化、影响章节、别名位置和同范围符号冲突 |
+| 导师与盲审返修 | 最新手改稿、带批注 Word 或评阅意见 | 逐项定位、补证方案、影响范围和回读记录 |
 | 写一节或改一段 | 指定章节、上下文和已有结论 | 可审阅的中文稿，另列证据不足和需要确认的地方 |
 | 核对实验结果 | CSV、TSV、XLSX 或可映射的 PDF 表格 | 逐行复算的差值、变化方向，以及没有改善的工况 |
-| 核对文献与引用 | 主稿、参考文献表和能查阅的原文 | 编号缺漏、重复项，以及需要回看原文的论断 |
+| 核对文献与引用 | 主稿、参考文献表和能查阅的原文 | 编号缺漏、首次出现次序、重复 DOI 线索和待核论点 |
 | 检查格式或更新 Word | 学校规则、最新 DOCX 主稿和确认后的文字 | 分章汉字数、部分样式差异，授权后可生成替换副本 |
 | 准备预答辩 | 现有章节、数据和研究局限 | 针对论文的追问、回答点评或模拟答辩题库 |
 | 探索新方向（可选） | 已有工作、资源限制、检索偏好 | 候选方案、相似工作、可行性对比、最小验证实验与章节衔接建议 |
@@ -68,7 +72,9 @@ py -3.12 -m venv "$V"
 
 </details>
 
-看见 `init`、`scan`、`context`、`ideas` 四个命令，说明脚本可以启动。在 Codex CLI 或 IDE 扩展里输入 `$` 查找 `engineering-thesis-skill`，或在技能列表中选择「工科学位论文写作」。如未出现，检查文件夹是否多套了一层，再重启 Codex。
+看见 `init`、`scan`、`context`、`ideas`、`writing` 五个命令，说明脚本可以启动。在 Codex CLI 或 IDE 扩展里输入 `$` 查找 `engineering-thesis-skill`，或在技能列表中选择「工科学位论文写作」。如未出现，检查文件夹是否多套了一层，再重启 Codex。
+
+**已有项目升级**　保留原目录与配置，替换工具后运行一次 `scan`。旧命令与五份基础配置继续可用。需要跨会话保存论点与文献时再创建写作记录。如有材料变化，先核对影响范围。
 
 ## 第一次使用
 
@@ -174,6 +180,14 @@ cat "$P/.thesis/generated/comparisons.tsv"
 
 以案例一为例，第一问可以是“你说高负载下优化效果更好，指绝对减少的毫秒数，还是相对降幅？表中哪两列能支持你的判断？”
 
+### 案例五　从论点追到证据与导师意见
+
+> 第三章和第四章共用一个实验表。只写第三章的结果，保留失败工况。记录主要论点、对照条件和证据位置。导师要求收窄“所有场景均有效”的结论，先列出摘要和总结中要联动检查的地方。
+
+共享文件可在 `metrics.yaml` 为整张表指定 `item`，或用 `columns.item` 映射行内的研究编号。旧映射无法唯一归属的行保留在明细，排除出写作汇总。结果上下文会给出改善、持平、下降数量和改善量分布。Excel 原生百分比可直接读取，普通小数比例需声明 `input_scale: fraction`。详见[证据与数据配置](references/evidence.md)和[实验讨论](references/writing/methods-results.md)。
+
+长期项目用[写作记录](references/consistency.md)串联问题、证据、结论、术语和章节。关键论点核对后绑定版本，文字或依据变化时重回待核范围。版本指纹只用于检测变化，文献能否支持具体结论仍需阅读原文。[处理导师意见](references/revision.md)时可读取标准 Word 批注线索，主稿保持只读。
+
 ## 整体架构
 
 **Codex 负责理解和写作，Python 负责可重复的检查，学生负责核实证据与确认修改。** 学校规则和研究记录保存在各自的论文目录中。同一套 Skill 可以服务多个课题，换学校时无需改动通用代码。
@@ -224,6 +238,7 @@ engineering-thesis-skill/
 ├── SKILL.md                       入口与任务选择
 ├── agents/openai.yaml             名称、简介与默认提示
 ├── references/                    写作、证据、审稿等任务指南
+│   ├── writing/                   论证、章节重组、综述、方法与结果、首尾核对、中文表达
 │   └── domains/                   五类工科研究指南
 ├── scripts/
 │   ├── thesis.py                  命令入口与项目调度
@@ -231,9 +246,11 @@ engineering-thesis-skill/
 │   ├── rules.py                   规范提取与冲突处理
 │   ├── evidence.py                实验表复算
 │   ├── audit.py                   主稿预检
+│   ├── citations.py               显式编号、次序与重复题录线索
+│   ├── writing.py                 论点版本、文献关联、术语和批注
 │   ├── innovation.py              研究设想核对与报告
 │   └── word_patch.py              独立的 Word 段落替换工具
-├── schemas/                       七份 JSON Schema
+├── schemas/                       八份 JSON Schema
 ├── examples/                      虚构实验与配置
 ├── tests/test_thesis.py           自动化测试
 ├── requirements.txt               Python 依赖
@@ -245,9 +262,9 @@ engineering-thesis-skill/
 | --- | --- | --- |
 | 1 · 对话入口 | [SKILL.md](SKILL.md) · [openai.yaml](agents/openai.yaml) | 前者规定怎样选任务和控制写入范围，后者提供技能选择器中的展示信息 |
 | 2 · 写作与专业指南 | [项目](references/project.md) · [写作](references/writing.md) · [证据](references/evidence.md) · [审稿](references/review.md) · [研究拓展](references/innovation.md) · [Word](references/word.md) | 按当前任务组合专业指南，指导助手解读材料、组织论证和处理缺失信息 |
-| 3 · 项目调度 | [thesis.py](scripts/thesis.py) · [schemas/](schemas/) | 以 `--project` 指向独立项目，校验配置和来源，执行 `init`、`scan`、`context` 或 `ideas` |
+| 3 · 项目调度 | [thesis.py](scripts/thesis.py) · [schemas/](schemas/) | 以 `--project` 指向独立项目，校验配置和来源，执行 `init`、`scan`、`context`、`writing` 或 `ideas` |
 | 4 · 本地处理 | [materials](scripts/materials.py) · [rules](scripts/rules.py) · [evidence](scripts/evidence.py) · [audit](scripts/audit.py) · [innovation](scripts/innovation.py) · [word_patch](scripts/word_patch.py) | 读取、计算、检查和生成文件。`word_patch.py` 单独调用，常规扫描不会替换主稿 |
-| 5 · 测试与发布 | [示例](examples/) · [测试](tests/test_thesis.py) · [打包](tools/package.py) · [流水线](.github/workflows/release.yml) | 用虚构材料做回归测试，按清单生成 ZIP 和校验文件，与学生的论文项目隔离 |
+| 5 · 测试与发布 | [示例](examples/) · [基础测试](tests/test_thesis.py) · [写作记录测试](tests/test_writing.py) · [行为评测](tests/writing-evals.md) · [打包](tools/package.py) · [流水线](.github/workflows/release.yml) | 用虚构材料做回归测试，按清单生成 ZIP 和校验文件，与学生的论文项目隔离 |
 
 <details>
 <summary><strong>命令速查 · 从功能定位到代码</strong></summary>
@@ -261,6 +278,11 @@ engineering-thesis-skill/
 | `context outline` | 读取已确认的章节安排或按研究条目生成的初步建议 |
 | `context abstract`、`context methods`、`context results` | 分别准备摘要、方法和结果所需的规则及证据 |
 | `context citations`、`context format`、`context review`、`context defense` | 分别准备引用检查、格式检查、通读和答辩材料 |
+| `context argument`、`context chapter` | [全文论证](references/writing/argument.md)和[小论文转章节](references/writing/chapter.md) |
+| `context introduction`、`context literature` | [绪论、检索与研究现状](references/writing/literature.md)，与创新探索独立 |
+| `context polish`、`context conclusion` | [局部中文改写](references/writing/style.md)、[摘要与总结](references/writing/summary.md) |
+| `writing --init` | 创建可选写作记录，不覆盖旧记录 |
+| `context consistency`、`context revision` | 证据与术语复查、导师批注及修订意见 |
 | `context ideas` | 读取用于探索的已有研究，可加 `--item ID` 限定范围 |
 | `ideas --init`、`ideas` | 初始化可选研究笔记，填写后再校验引用关系并生成报告。实际检索由助手调用可用工具完成 |
 
@@ -287,11 +309,21 @@ engineering-thesis-skill/
 | `project.yaml`、`decisions.yaml` | 材料路径、学位、研究类型、个人目标及已核实的规则选择 |
 | `research.yaml`、`metrics.yaml` | 研究条目、原文定位、指标定义和表格列映射 |
 | `progress.yaml` | 章节计划、审阅状态与下一步，助手随实际进度维护 |
+| `writing.yaml`、`generated/consistency.yaml` | 可选写作记忆和可再生成的核查结果，配置示例见[记录指南](references/consistency.md) |
 | `generated/report.md`、`generated/school-rules.yaml` | 项目核查报告、学校条款、适用规则与冲突 |
 | `generated/comparisons.tsv`、`generated/audit.yaml` | 逐行实验复算结果与主稿检查结果 |
 | `ideas.yaml`、`generated/ideas.md` | 可选的检索记录、候选设想与验证计划，和已完成成果分开管理 |
 
 `generated/` 里的文件会重新生成。已确认的决定和进度应记在项目配置里，避免下次扫描时丢失。
+
+## 写作设计参考
+
+本项目按中文工科学位论文的工作流程重新编写指南和脚本。以下公开项目提供了设计思路，无需安装它们。
+
+- [LiuZeyu1119](https://github.com/LiuZeyu1119/chinese-thesis-writing-skills)、[bahayonghang](https://github.com/bahayonghang/academic-writing-skills) 和 [Findddx](https://github.com/Findddx/codex-cn-paper-skills) 的中文论证、章节承接与改写示例。
+- [K-Dense](https://github.com/K-Dense-AI/scientific-agent-skills)、[Hoemr](https://github.com/Hoemr/ml-paper-writing)、[WenyuChiou](https://github.com/WenyuChiou/academic-writing-skills) 和 [research2paper](https://github.com/7toCR/research2paper) 的文献综合、论点与结果核查。
+- [Microsoft ResearchStudio](https://github.com/microsoft/ResearchStudio)、[ChineseResearchLaTeX](https://github.com/huangwb8/ChineseResearchLaTeX) 的候选方案比较与反证思路。
+- [Gusuhanfeng](https://github.com/Gusuhanfeng/academic-writing) 的保守修订与 [Anthropic](https://github.com/anthropics/skills/tree/main/skills/skill-creator) 的场景评测。
 
 ## 常见问题
 

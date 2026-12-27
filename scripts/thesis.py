@@ -10,9 +10,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import innovation
+import writing
 import yaml
 from audit import inspect
-from evidence import best, calculate, tabulate
+from evidence import best, calculate, distributions, tabulate
 from jsonschema import Draft202012Validator
 from materials import fingerprint, index_file, lines
 from rules import parse_all
@@ -36,6 +37,14 @@ TOPICS = {
     "review": ("",),
     "defense": ("body",),
     "ideas": ("body",),
+    "argument": ("body", "heading"),
+    "chapter": ("body", "heading", "figures", "tables"),
+    "introduction": ("body", "references"),
+    "literature": ("body", "references"),
+    "conclusion": ("body",),
+    "polish": ("body", "abstract"),
+    "consistency": ("",),
+    "revision": ("",),
 }
 
 
@@ -119,7 +128,9 @@ def init(base, args):
 def load(base):
     require(base.is_dir() and not base.is_symlink(), "请先初始化独立项目")
     cfg = {}
-    for name in FILES:
+    optional = base / "writing.yaml"
+    require(not optional.is_symlink(), "拒绝读取链接 writing.yaml")
+    for name in FILES + (("writing",) if optional.exists() else ()):
         p = base / (name + ".yaml")
         require(p.is_file() and not p.is_symlink(), f"缺少有效的 {name}.yaml")
         x = read(p)
@@ -154,7 +165,7 @@ def load(base):
             require(
                 isinstance(span, list)
                 and len(span) == 2
-                and all(x is None or type(x) == int and x >= 0 for x in span)
+                and all(x is None or type(x) is int and x >= 0 for x in span)
                 and (None in span or span[0] <= span[1]),
                 "范围应为 [下限, 上限]",
             )
@@ -163,38 +174,69 @@ def load(base):
 
 def signatures(base, cfg, paths):
     sig = {name: fingerprint(base / (name + ".yaml")) for name in FILES}
+    optional = base / "writing.yaml"
+    require(not optional.is_symlink(), "拒绝读取链接 writing.yaml")
+    if optional.exists():
+        sig["writing"] = fingerprint(optional)
     sig.update({sid: fingerprint(p) for sid, p in paths.items()})
     sig["engine"] = {
         p.name: fingerprint(p) for p in sorted((HOME / "scripts").glob("*.py"))
     }
 
+    sig["schemas"] = {
+        p.name: fingerprint(p) for p in sorted((HOME / "schemas").glob("*.json"))
+    }
     m = cfg["project"]["manuscript"]
     if m:
         sig["manuscript"] = fingerprint(base.parent / m)
     return sig
 
 
-def plan(cfg):
+def plan(cfg, audit=None):
+    """Use an existing plan first. Weights are provisional, not school requirements."""
     if cfg["progress"]["outline"]:
         return cfg["progress"]["outline"]
+    chapters = (audit or {}).get("chapters", [])
+    if len(chapters) > 1:
+        return [dict(heading=c["heading"], han=None, status="原稿") for c in chapters]
     items = cfg["research"]["items"]
     if not items:
         return []
-    labels = ["绪论", "理论基础与相关工作"]
+    questions = cfg.get("writing", {}).get("questions", [])
+    tables = cfg["metrics"]["tables"]
+    labels = [("绪论", 2), ("理论基础与相关工作", 2)]
     for x in items:
+        technical = min(3, len(x["methods"])) + 1
+        validation = min(2, len(x.get("conditions", [])))
+        mapped = any(
+            t.get("item") == x["id"]
+            or (not t.get("item") and t["source"] in x["sources"])
+            for t in tables
+        )
+        validation += int(mapped)
         name = x["title"]
-        if x["type"] == "software-system":
-            labels.extend([name + "的需求与架构", name + "的实现与测试"])
+        system = x["type"] == "software-system"
+        if len(items) == 1 and validation and x["methods"]:
+            labels.append(
+                (name + ("的需求与架构" if system else "的设计与方法"), technical)
+            )
+            labels.append(
+                (name + ("的实现与测试" if system else "的验证与分析"), 1 + validation)
+            )
         else:
-            labels.append(name)
-    labels.append("总结与展望")
-    n = len(labels) - 3
-    weights = [15, 15] + [64 / n] * n + [6]
+            labels.append(
+                (name + ("的系统设计与验证" if system else ""), technical + validation)
+            )
+    labels.append(("总结与展望", 1))
     total = cfg["project"]["target_han"]
-    counts = [round(total * w / 100) if total else None for w in weights]
+    if len(items) == 1 and not (items[0]["methods"] and (validation or questions)):
+        total = None  # Insufficient detail for a reliable single-work budget.
+    weights = sum(w for _, w in labels)
+    counts = [round(total * w / weights) if total else None for _, w in labels]
     if total:
-        counts[2] += total - sum(counts)
-    return [dict(heading=s, han=v, status="建议") for s, v in zip(labels, counts)]
+        largest = max(range(len(labels)), key=lambda i: labels[i][1])
+        counts[largest] += total - sum(counts)
+    return [dict(heading=s, han=v, status="建议") for (s, _), v in zip(labels, counts)]
 
 
 def scan(base, cfg, paths, accept=False):
@@ -208,7 +250,39 @@ def scan(base, cfg, paths, accept=False):
     template = {
         k: p for k, p in paths.items() if profile["sources"][k]["kind"] == "rule"
     }
-    result = parse_all(template, profile["degree"], cfg["decisions"])
+    # Legacy decisions have no per-file binding. Keep the original rule fingerprints
+    # until the decision is reviewed, including across repeated scans after acceptance.
+    rule_versions = {k: sig[k] for k in template}
+    old_rules = {
+        k: v for k, v in before.get("sources", {}).items() if k.startswith("R")
+    }
+    origins = {}
+    pending = set()
+    for key, decision in cfg["decisions"].items():
+        if "source_hashes" in decision:
+            continue
+        prior = before.get("decision_origins", {}).get(key)
+        if prior and prior["value"] == decision:
+            origins[key] = prior
+        else:
+            unchanged = (
+                before.get("signatures", {}).get("decisions") == sig["decisions"]
+            )
+            origins[key] = dict(
+                value=decision, versions=old_rules if unchanged else rule_versions
+            )
+        if origins[key]["versions"] != rule_versions:
+            pending.add(key)
+    result = parse_all(
+        template, profile["degree"], cfg["decisions"], profile["degree_type"]
+    )
+    for key in sorted(pending):
+        result["decisions"].pop(key, None)
+        result["active"].pop(key, None)
+        result["conflicts"][key] = [c for c in result["candidates"] if c["key"] == key]
+        result["issues"].append(
+            f"{key} 规范来源变化，旧决定暂停，核对后更新依据与 source_hashes"
+        )
     validate("school-rules", result)
     index = {
         sid: index_file(p, profile["sources"][sid]["kind"]) for sid, p in paths.items()
@@ -257,14 +331,27 @@ def scan(base, cfg, paths, accept=False):
                 ),
                 f"{sid} {loc} 未找到证据短句，请复核",
             )
-    rows = calculate(paths, cfg["metrics"])
+    works = cfg["research"]["items"]
+    rows = calculate(paths, cfg["metrics"], works)
+    shared = {s for s in paths if sum(s in x["sources"] for x in works) > 1}
+    unassigned = [r for r in rows if r["source"] in shared and not r["item"]]
+    usable = [r for r in rows if r["source"] not in shared or r["item"]]
     audit = (
         inspect(base.parent / profile["manuscript"], result["active"], profile)
         if profile["manuscript"]
         else {}
     )
-    outline = plan(cfg)
+    manuscript = base.parent / profile["manuscript"] if profile["manuscript"] else None
+    checks = writing.inspect(cfg, sig, manuscript)
+    outline = plan(cfg, audit)
     warnings = list(result["issues"]) + cfg["research"]["warnings"]
+    if unassigned:
+        warnings.append(
+            f"共享来源有 {len(unassigned)} 项归属不明，已排除出写作统计。"
+            "请在 metrics.yaml 指定 item 或 columns.item，详见 comparisons.tsv。"
+        )
+    if any(not c.get("source_hashes") for c in cfg["decisions"].values()):
+        warnings.append("存在未绑定来源版本的人工决定，请对照当前原文复核。")
     for key, data in index.items():
         if data["kind"] == "rule":
             cover = " ".join(data["sample"])
@@ -296,12 +383,14 @@ def scan(base, cfg, paths, accept=False):
         "observations": len(rows),
         "checked_deltas": sum(r["reported_checked"] for r in rows),
     }
-    highlights = best(rows)
+    highlights = best(usable)
     summary = {
         "counts": stats,
         "warnings": warnings,
         "best": highlights,
-        "non_improvements": [r for r in rows if Decimal(r["improvement"]) <= 0],
+        "distributions": distributions(usable),
+        "unassigned_count": len(unassigned),
+        "non_improvements": [r for r in usable if Decimal(r["improvement"]) <= 0],
         "outline": outline,
     }
     require(sig == signatures(base, cfg, paths), "扫描期间源文件发生修改，请重试")
@@ -309,17 +398,19 @@ def scan(base, cfg, paths, accept=False):
         "signatures": sig,
         "sources": {k: sig[k] for k in paths},
         "rules": result["active"],
+        "decision_origins": origins,
     }
     outputs = {
         "index.yaml": index,
         "school-rules.yaml": result,
         "audit.yaml": audit,
         "summary.yaml": summary,
+        "consistency.yaml": checks,
     }
     for name, val in outputs.items():
         save(out / name, dump(val))
     save(out / "comparisons.tsv", tabulate(rows))
-    save(out / "report.md", report(profile, summary, result, audit, index))
+    save(out / "report.md", report(profile, summary, result, audit, index, checks))
     if before and changes:
         save(
             out / "last-changes.yaml", dump({"sources": sorted(changes), "rules": diff})
@@ -329,7 +420,7 @@ def scan(base, cfg, paths, accept=False):
     return summary
 
 
-def report(p, summary, rule, audit, index):
+def report(p, summary, rule, audit, index, checks):
     text = [
         "# " + (p["title"] or "工科学位论文") + " · 项目核查",
         "",
@@ -364,7 +455,7 @@ def report(p, summary, rule, audit, index):
             dict.fromkeys(
                 f"{f['source']} {f['at']}"
                 for f in rule["candidates"]
-                if f["key"] == k and f["value"] == v
+                if f["key"] == k and f["status"] == "explicit"
             )
         )
         if k in rule["decisions"]:
@@ -378,12 +469,53 @@ def report(p, summary, rule, audit, index):
         text.append(
             f"- 可比属性差异 {len(audit['format_differences'])} 项。未解析属性和编号检查见 audit.yaml。"
         )
+        for field, label in [
+            ("out_of_order", "首次引用顺序"),
+            ("missing", "缺失编号"),
+            ("duplicate", "重复编号"),
+            ("duplicate_doi", "重复 DOI"),
+            ("unparsed", "待核引用区间"),
+            ("same_entry", "题录重复"),
+        ]:
+            if audit["citations"].get(field):
+                text.append(
+                    f"- {label} {len(audit['citations'][field])} 项，详见 audit.yaml"
+                )
+    if checks["checks"] or checks["warnings"] or checks["term_hits"]:
+        text.extend(["", "## 写作记录复核", ""])
+        text.extend("- " + w for w in checks["warnings"])
+        text.extend(
+            f"- {c['id']} {c['reason']}，影响 {'、'.join(c['sections']) or '待定位'}"
+            for c in checks["checks"]
+            if c["reason"]
+        )
+        text.append(
+            f"- 术语待核位置 {len(checks['term_hits'])} 处。详见 consistency.yaml。"
+            "核对标记只反映记录与版本，不能证明语义成立。"
+        )
     if summary["best"]:
+        text.extend(
+            [
+                "",
+                "## 可用对照的分布",
+                "",
+                "改善量按指标方向计算。逐条等权，仅作描述，不能充当独立重复或显著性检验。",
+                "",
+                "| 研究 / 来源 | 方案 | 指标 | 对照数 | 改善 / 持平 / 下降 | 最小 / 中位 / 最大改善量 | 单位 |",
+                "|---|---|---|---|---|---|---|",
+            ]
+        )
+        for r in summary["distributions"]:
+            text.append(
+                "| {item} / {source} | {method} | {metric} | {count} | "
+                "{improved} / {tied} / {declined} | {minimum} / {median} / {maximum} | "
+                "{change_unit} |".format(**r)
+            )
         text += [
             "",
             "## 依据已映射数据逐组复算",
             "",
-            f"共 {summary['counts']['observations']} 项指标。以下按各来源、方案和指标列出最优改善量。",
+            f"共复算 {summary['counts']['observations']} 项指标。以下按研究、来源、方案和指标各列出一条最优记录。",
             "",
             "| 来源 | 方案 | 对照条件 | 指标 | 基线 → 结果 | 改善量 |",
             "|---|---|---|---|---|---|",
@@ -448,29 +580,83 @@ def context(base, cfg, paths, task, item=None):
         notes=cfg["progress"]["notes"],
         guide_files=["references/domains/" + d + ".md" for d in domains],
     )
-    if task in ("outline", "methods", "review", "defense"):
+    if task in (
+        "outline",
+        "methods",
+        "review",
+        "defense",
+        "argument",
+        "chapter",
+        "introduction",
+        "conclusion",
+        "revision",
+        "consistency",
+        "results",
+    ):
         result["outline"] = summary["outline"]
     if task not in ("format", "citations"):
         result["research"] = works
-        if task in ("abstract", "results", "review", "defense", "ideas"):
+        if any(w.get("evidence") for w in works):
+            result["evidence_scope"] = (
+                "research.evidence 只核对位置和短句。claim 是定位说明，论断需另查原文。"
+            )
+        if task in (
+            "abstract",
+            "results",
+            "review",
+            "defense",
+            "ideas",
+            "argument",
+            "chapter",
+            "conclusion",
+            "revision",
+            "consistency",
+        ):
+            result["distributions"] = [
+                x for x in summary["distributions"] if not item or x["item"] == item
+            ]
+            result["unassigned_count"] = summary["unassigned_count"]
             result["best"] = [
-                x
-                for x in summary["best"]
-                if not item or x["source"] in works[0]["sources"]
+                x for x in summary["best"] if not item or x["item"] == item
             ]
             exceptions = [
-                x
-                for x in summary["non_improvements"]
-                if not item or x["source"] in works[0]["sources"]
+                x for x in summary["non_improvements"] if not item or x["item"] == item
             ]
             result["non_improvement_count"] = len(exceptions)
             result["non_improvements"] = exceptions[:12]
-    if task in ("format", "citations", "abstract", "methods", "results"):
+    if task in (
+        "format",
+        "citations",
+        "abstract",
+        "methods",
+        "results",
+        "chapter",
+        "introduction",
+        "literature",
+        "conclusion",
+    ):
         result["source_clauses"] = [
             c for c in r["clauses"] if any(k.startswith(kinds) for k in c["topics"])
         ]
-    if task in ("format", "review", "citations", "outline", "abstract"):
+    if task in (
+        "format",
+        "review",
+        "citations",
+        "outline",
+        "abstract",
+        "revision",
+        "consistency",
+    ):
         result["audit"] = read(out / "audit.yaml")
+    if "writing" in cfg and task not in ("format", "ideas"):
+        result["writing"] = writing.select(
+            cfg["writing"], read(out / "consistency.yaml"), task, item
+        )
+    if task == "revision":
+        manuscript = project.get("manuscript")
+        result["feedback"] = writing.feedback(
+            base.parent / manuscript if manuscript else None
+        )
     return result
 
 
@@ -492,6 +678,9 @@ def cli():
             choices=list(DOMAINS) if key == "domain" else None,
         )
     sub.add_parser("scan").add_argument("--accept-changes", action="store_true")
+    sub.add_parser("writing", help="创建可选的论文论证与修订记录").add_argument(
+        "--init", action="store_true", required=True
+    )
     ctx = sub.add_parser("context")
     ctx.add_argument("task", choices=TOPICS)
     ctx.add_argument("--item")
@@ -508,7 +697,18 @@ def cli():
     if args.cmd == "init":
         init(base, args)
     cfg, paths = load(base)
-    if args.cmd == "ideas":
+    if args.cmd == "writing":
+        dest = base / "writing.yaml"
+        require(not dest.exists(), "写作记录已存在，请继续维护")
+        context(base, cfg, paths, "argument")
+        data = writing.empty()
+        validate("writing", data)
+        with dest.open("x", encoding="utf-8") as f:
+            f.write(dump(data))
+        cfg, paths = load(base)
+        scan(base, cfg, paths)
+        print(dest)
+    elif args.cmd == "ideas":
         paper = base / "ideas.yaml"
         require(not paper.is_symlink(), "拒绝读取链接")
         if args.init:

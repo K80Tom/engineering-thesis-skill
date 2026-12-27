@@ -1,0 +1,457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "goal": {
+      "type": "string"
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "item": {
+            "$ref": "#/$defs/id"
+          },
+          "problem": {
+            "$ref": "#/$defs/text"
+          },
+          "gap": {
+            "$ref": "#/$defs/text"
+          },
+          "mechanism": {
+            "$ref": "#/$defs/text"
+          },
+          "contribution": {
+            "$ref": "#/$defs/text"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "problem"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "$ref": "#/$defs/id"
+          },
+          "right": {
+            "$ref": "#/$defs/id"
+          },
+          "kind": {
+            "enum": [
+              "并列",
+              "递进",
+              "互补",
+              "共享基础",
+              "弱关联"
+            ]
+          },
+          "basis": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "kind",
+          "basis"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "question": {
+            "$ref": "#/$defs/id"
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          },
+          "kind": {
+            "enum": [
+              "观测",
+              "设计",
+              "推断",
+              "假设",
+              "计划"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "status": {
+            "enum": [
+              "待核",
+              "已核",
+              "冲突"
+            ]
+          },
+          "checked": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "text",
+          "kind",
+          "status",
+          "sections"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "searches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "date": {
+            "$ref": "#/$defs/text"
+          },
+          "site": {
+            "$ref": "#/$defs/text"
+          },
+          "query": {
+            "$ref": "#/$defs/text"
+          },
+          "note": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "site",
+          "query",
+          "note"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "literature": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "title": {
+            "$ref": "#/$defs/text"
+          },
+          "credit": {
+            "$ref": "#/$defs/text"
+          },
+          "doi": {
+            "$ref": "#/$defs/text"
+          },
+          "url": {
+            "$ref": "#/$defs/text"
+          },
+          "source": {
+            "$ref": "#/$defs/id"
+          },
+          "via": {
+            "$ref": "#/$defs/id"
+          },
+          "version": {
+            "$ref": "#/$defs/text"
+          },
+          "level": {
+            "enum": [
+              "题录",
+              "摘要",
+              "片段",
+              "全文"
+            ]
+          },
+          "location": {
+            "$ref": "#/$defs/text"
+          },
+          "theme": {
+            "$ref": "#/$defs/text"
+          },
+          "mechanism": {
+            "$ref": "#/$defs/text"
+          },
+          "conditions": {
+            "$ref": "#/$defs/text"
+          },
+          "finding": {
+            "$ref": "#/$defs/text"
+          },
+          "limit": {
+            "$ref": "#/$defs/text"
+          },
+          "study": {
+            "$ref": "#/$defs/text"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "credit",
+          "level",
+          "theme"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "preferred": {
+            "$ref": "#/$defs/text"
+          },
+          "english": {
+            "$ref": "#/$defs/text"
+          },
+          "short": {
+            "$ref": "#/$defs/text"
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "first": {
+            "$ref": "#/$defs/text"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "preferred"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "symbol": {
+            "$ref": "#/$defs/text"
+          },
+          "meaning": {
+            "$ref": "#/$defs/text"
+          },
+          "unit": {
+            "$ref": "#/$defs/text"
+          },
+          "shape": {
+            "$ref": "#/$defs/text"
+          },
+          "scope": {
+            "$ref": "#/$defs/text"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "symbol",
+          "meaning",
+          "scope"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "chapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "$ref": "#/$defs/text"
+          },
+          "question": {
+            "$ref": "#/$defs/id"
+          },
+          "established": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "next": {
+            "$ref": "#/$defs/text"
+          },
+          "confirmed_file": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "section",
+          "established"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "revisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "at": {
+            "$ref": "#/$defs/text"
+          },
+          "request": {
+            "$ref": "#/$defs/text"
+          },
+          "affected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true
+          },
+          "action": {
+            "$ref": "#/$defs/text"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          },
+          "status": {
+            "enum": [
+              "待修改",
+              "待补证",
+              "待确认",
+              "已核验",
+              "保留原文"
+            ]
+          },
+          "proof": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "request",
+          "affected",
+          "status"
+        ]
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

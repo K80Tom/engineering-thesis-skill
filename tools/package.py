@@ -20,14 +20,25 @@ def paths(folder, items, suffix):
 
 RUNTIME = {"SKILL.md", "agents/openai.yaml", "requirements.txt"}
 RUNTIME |= paths(
-    "scripts", "audit evidence innovation materials rules thesis word_patch", "py"
+    "scripts",
+    "audit citations evidence innovation materials rules thesis word_patch writing",
+    "py",
 )
 RUNTIME |= paths(
     "schemas",
-    "school-rules project metrics research progress decisions ideas",
+    "school-rules project metrics research progress decisions ideas writing",
     "schema.json",
 )
-RUNTIME |= paths("references", "project writing review evidence word innovation", "md")
+RUNTIME |= paths(
+    "references",
+    "project writing review evidence word innovation consistency revision",
+    "md",
+)
+RUNTIME |= paths(
+    "references/writing",
+    "argument chapter literature methods-results style summary",
+    "md",
+)
 RUNTIME |= paths(
     "references/domains",
     "algorithm engineering-design experimental-research modeling-simulation software-system",
@@ -37,6 +48,8 @@ REPO = RUNTIME | {
     ".gitignore",
     "README.md",
     "tests/test_thesis.py",
+    "tests/test_writing.py",
+    "tests/writing-evals.md",
     "tools/package.py",
     ".github/workflows/release.yml",
     "examples/research.yaml",

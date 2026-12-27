@@ -42,3 +42,9 @@
 - 按 `schemas/ideas.schema.json` 补充 known（原文定位）和 gap（尚未验证）。search.log 每条填 id、date（加引号的 YYYY-MM-DD）、stage（discover 或 check）、site、query、status（found、empty 或 blocked）、note。sources 每条填 id、via（命中记录的编号）、title、credit（作者、刊会与年份或版本）、url、level（full、excerpt 或 abstract）、location、finding、limit。记录只说明实际查过什么，链接本身不代表已读。离线时这些列表留空，已提供材料用本地编号定位。
 - candidates 每项填 id、name、problem、mechanism、refs（文献编号列表）、cost、risk、test。decision 可暂空，交付时填 route（combine、single、strengthen 或 defer）、selected（选中的候选编号）、rationale、hypothesis、overlap、pilot、controls、stop、fit、bridge。缺乏证据时明确说明保留意见。
 - 查看 `.thesis/generated/ideas.md`，确认日期、链接和推荐路径。程序仅检查结构、引用关系和部分检索约束。站点真实性、检索充分性、研究新颖性和可行性要另行核实。此侧文件不进摘要、成果、写作进度或公共包。
+
+## 五、对最相近工作做反向核查
+
+逐个保留候选，先写一句可被已有工作推翻的差异。围绕同一操作的别名、相反结果和替代解释复查，优先回看最可能覆盖此差异的论文方法、公式与实验。名称不同而操作等价时收窄主张。仅有摘要时注明不能排除重合。允许本轮没有合格候选。
+
+候选可加 value 和 confidence，分别说明研究价值与证据可信程度，另列成本。顶层可加 comparisons 列表。每项填 candidate、paper（该候选 refs 中的文献）、problem、signal、mechanism、target、scope、evidence、difference、uncertainty，逐项写双方的共同点、差异和原文位置。check 可指向命中的第二轮检索 ID。没有核实就保留缺口，不用匹配分数保证首创。

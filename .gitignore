@@ -8,6 +8,8 @@
 !/agents/openai.yaml
 !/references/
 !/references/*.md
+!/references/writing/
+!/references/writing/*.md
 !/references/domains/
 !/references/domains/*.md
 !/schemas/
@@ -20,6 +22,8 @@
 !/examples/metrics.yaml
 !/tests/
 !/tests/test_thesis.py
+!/tests/test_writing.py
+!/tests/writing-evals.md
 !/tools/
 !/tools/package.py
 !/.github/

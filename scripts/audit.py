@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from docx import Document
+from citations import inspect_citations
 from materials import clean, describe, lines
 
 
@@ -34,6 +35,7 @@ def inspect(path, rules, profile):
         data = [(loc, re.sub(r"^#+\s*", "", s), None) for loc, s in lines(path)]
     abstract = []
     body = []
+    located_body = []
     refs = []
     thanks = []
     words = []
@@ -84,6 +86,7 @@ def inspect(path, rules, profile):
             continue
         scope = zone
         if zone == "body":
+            located_body.append((loc, t))
             h = (
                 re.match(r"(?i)(?:heading|标题)\s*(\d+)$", p.style.name)
                 if p is not None
@@ -139,29 +142,10 @@ def inspect(path, rules, profile):
         "body.length": han("".join(body)) if body else None,
         "acknowledgements.length": han("".join(thanks)) if thanks else None,
     }
-    cited = set()
-    listed = []
-    full = "\n".join(body)
-    for seg in re.findall(r"[\[［]([\d,，、\s–—-]+)[\]］]", full):
-        for x in re.split("[,，、]", seg):
-            m = re.fullmatch(r"(\d+)(?:[–—-](\d+))?", clean(x))
-            if m:
-                a = int(m[1])
-                b = int(m[2] or a)
-                if 0 <= b - a <= 500:
-                    cited.update(range(a, b + 1))
-    for s in refs:
-        m = re.match(r"^\[(\d+)\]", clean(s))
-        if m:
-            listed.append(int(m[1]))
-    counts["references.count"] = len(listed) or None
-    citations = {"status": "未识别完整的显式编号，需人工核对"}
-    if listed and body:
-        citations = {
-            "missing": sorted(cited - set(listed)),
-            "unused": sorted(set(listed) - cited),
-            "duplicate": sorted({n for n in listed if listed.count(n) > 1}),
-        }
+    citations = inspect_citations(located_body, refs, rules)
+    counts["references.count"] = (
+        sum(bool(re.match(r"^\[\d+\]", clean(s))) for s in refs) or None
+    )
     goal = profile.get("target_han")
     return {
         "unit": "中文汉字估算，正文含标题，不含表格、公式对象和前后置部分",

@@ -76,6 +76,10 @@
       "type": "array",
       "items": {"$ref": "#/$defs/candidate"}
     },
+    "comparisons": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/comparison"}
+    },
     "decision": {
       "anyOf": [
         {"$ref": "#/$defs/decision"},
@@ -93,6 +97,24 @@
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate", "paper", "problem", "signal", "mechanism", "target", "scope", "evidence", "difference", "uncertainty"],
+      "properties": {
+        "candidate": {"$ref": "#/$defs/id"},
+        "paper": {"$ref": "#/$defs/id"},
+        "problem": {"$ref": "#/$defs/text"},
+        "signal": {"$ref": "#/$defs/text"},
+        "mechanism": {"$ref": "#/$defs/text"},
+        "target": {"$ref": "#/$defs/text"},
+        "scope": {"$ref": "#/$defs/text"},
+        "evidence": {"$ref": "#/$defs/text"},
+        "difference": {"$ref": "#/$defs/text"},
+        "uncertainty": {"$ref": "#/$defs/text"},
+        "check": {"$ref": "#/$defs/id"}
+      }
     },
     "event": {
       "type": "object",
@@ -185,6 +207,8 @@
           "items": {"$ref": "#/$defs/id"},
           "uniqueItems": true
         },
+        "value": {"$ref": "#/$defs/text"},
+        "confidence": {"$ref": "#/$defs/text"},
         "cost": {"$ref": "#/$defs/text"},
         "risk": {"$ref": "#/$defs/text"},
         "test": {"$ref": "#/$defs/text"}

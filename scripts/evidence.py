@@ -3,7 +3,8 @@
 import csv
 import io
 import re
-from decimal import Decimal as D
+from decimal import ROUND_HALF_UP, Decimal as D
+from statistics import median
 
 from materials import clean, lines, read_table
 
@@ -29,13 +30,83 @@ def compare(a, b, metric):
     return delta, delta if metric["direction"] == "max" else -delta
 
 
+def percent_format(fmt):
+    # Literal % characters (escaped, quoted, padding) do not scale a cell.
+    fmt = re.sub(r'"[^"]*"|[\\_*].|\[[^]]*\]', "", fmt)
+    return "%" in fmt.split(";")[0]
+
+
+def percentage(value, fmt, scale, where):
+    """Convert one unambiguous input to the 0–100 scale, exactly once."""
+    suffix = value.endswith(("%", "％"))
+    formatted = percent_format(fmt) and not suffix
+    if (formatted and scale == "percent") or (suffix and scale == "fraction"):
+        raise ValueError(f"{where} 百分比表示与 input_scale 冲突")
+    if suffix:
+        return value[:-1].strip()
+    if formatted or scale == "fraction":
+        return str(D(value) * 100)
+    return value
+
+
+def normalize(metric, where, a, b, reported, formats):
+    scale = metric.get("input_scale", "auto")
+    if metric["unit"] == "%":
+        encoded = [
+            percent_format(fmt) or value.endswith(("%", "％"))
+            for value, fmt in zip((a, b), formats)
+        ]
+        require(
+            scale != "auto" or encoded[0] == encoded[1],
+            f"{where} 两列百分比格式不一致，请核实尺度并统一格式",
+        )
+        a = percentage(a, formats[0], scale, where)
+        b = percentage(b, formats[1], scale, where)
+    else:
+        require(
+            scale == "auto" and not any(map(percent_format, formats[:2])),
+            f"{where} 百分比格式或尺度与指标单位不符",
+        )
+    # Reported deltas have their own units and never inherit an input fraction.
+    if reported is not None and (
+        metric["mode"] == "relative_percent" or metric["unit"] == "%"
+    ):
+        reported = percentage(reported, formats[2], "auto", where)
+    return a, b, reported
+
+
 def entry(
-    plan, where, group, base, method, case, metric, a, b, reported=None, controls=""
+    plan,
+    where,
+    group,
+    base,
+    method,
+    case,
+    metric,
+    a,
+    b,
+    reported=None,
+    controls="",
+    formats=("", "", ""),
+    item=None,
 ):
+    a, b, reported = normalize(
+        metric,
+        where,
+        str(a),
+        str(b),
+        None if reported is None else str(reported),
+        formats,
+    )
     delta, gain = compare(a, b, metric)
     if reported is not None:
+        expected = delta
+        if "reported_decimals" in metric:
+            expected = delta.quantize(
+                D(1).scaleb(-metric["reported_decimals"]), rounding=ROUND_HALF_UP
+            )
         require(
-            D(str(reported)) == delta,
+            D(reported) == expected,
             f"{where} {case} {metric['name']} 标注差值与复算不一致",
         )
     unit = {
@@ -59,12 +130,13 @@ def entry(
         change_unit=unit,
         controls=controls,
         reported_checked=reported is not None,
+        item=item or plan.get("item", ""),
     )
 
 
 def sheet_rows(path, plan, metrics):
     header = None
-    for at, row in read_table(path):
+    for at, row, formats in read_table(path, with_formats=True):
         if "!" in at and not at.startswith(plan.get("sheet", "") + "!"):
             continue
         if not any(row):
@@ -76,6 +148,11 @@ def sheet_rows(path, plan, metrics):
         require(len(row) == len(header), f"{at} 列数不一致")
         data = dict(zip(header, row))
         x = {k: data[v].strip() for k, v in plan["columns"].items()}
+        styles = dict(zip(header, formats))
+        if "item" in x:
+            require(
+                x["item"] and not plan.get("item"), f"{at} 研究 ID 为空或与整表指定重复"
+            )
         yield entry(
             plan,
             at,
@@ -87,6 +164,11 @@ def sheet_rows(path, plan, metrics):
             x["before"],
             x["after"],
             x.get("reported"),
+            formats=tuple(
+                styles.get(plan["columns"].get(k), "")
+                for k in ("before", "after", "reported")
+            ),
+            item=x.get("item"),
         )
 
 
@@ -177,19 +259,45 @@ def pdf_rows(path, plan, metrics):
     )
 
 
-def calculate(inputs, config):
+def calculate(inputs, config, works=()):
     metrics = {m["name"]: m for m in config["metrics"]}
     require(len(metrics) == len(config["metrics"]), "重复指标")
     rows = []
     seen = set()
+    owners = {}
+    for work in works:
+        for source in work["sources"]:
+            owners.setdefault(source, {})[work["id"]] = work
     for plan in config["tables"]:
         path = inputs[plan["source"]]
         reader = sheet_rows if plan["format"] == "sheet" else pdf_rows
         n = 0
         for row in reader(path, plan, metrics):
+            possible = owners.get(row["source"], {})
+            if row["item"]:
+                require(row["item"] in possible, f"{row['at']} 研究 ID 与来源不符")
+            elif len(possible) == 1:
+                row["item"] = next(iter(possible))
+            elif possible:
+                # Legacy shared file: exact labels only. Never guess from substrings.
+                matches = [
+                    i
+                    for i, w in possible.items()
+                    if row["method"] in [w["title"], *w["methods"]]
+                ]
+                if len(matches) == 1:
+                    row["item"] = matches[0]
             key = tuple(
                 row[k]
-                for k in ("source", "group", "baseline", "method", "scenario", "metric")
+                for k in (
+                    "source",
+                    "item",
+                    "group",
+                    "baseline",
+                    "method",
+                    "scenario",
+                    "metric",
+                )
             )
             require(key not in seen, "对照条件重复，请将工况或重复实验编号纳入分组")
             seen.add(key)
@@ -225,7 +333,46 @@ def tabulate(rows):
 def best(rows):
     result = {}
     for row in rows:
-        k = (row["source"], row["method"], row["metric"], row["change_unit"])
+        k = (
+            row.get("item"),
+            row["source"],
+            row["method"],
+            row["metric"],
+            row["change_unit"],
+        )
         if k not in result or D(row["improvement"]) > D(result[k]["improvement"]):
             result[k] = row
     return list(result.values())
+
+
+def distributions(rows):
+    """Describe mapped comparisons, not independent replicates or significance."""
+    groups = {}
+    keys = ("item", "source", "method", "metric", "change_unit")
+    for row in rows:
+        groups.setdefault(tuple(row[k] for k in keys), []).append(row)
+
+    def stats(values):
+        return dict(
+            count=len(values),
+            improved=sum(v > 0 for v in values),
+            tied=values.count(0),
+            declined=sum(v < 0 for v in values),
+            minimum=str(min(values)),
+            median=str(median(values)),
+            maximum=str(max(values)),
+            best_count=values.count(max(values)),
+        )
+
+    results = []
+    for key, group in groups.items():
+        values = [D(row["improvement"]) for row in group]
+        cases = {}
+        for row, value in zip(group, values):
+            cases.setdefault(row["scenario"], []).append(value)
+        record = dict(zip(keys, key))
+        record.update(stats(values))
+        if 1 < len(cases) <= 12:
+            record["by_scenario"] = {k: stats(v) for k, v in cases.items()}
+        results.append(record)
+    return results
