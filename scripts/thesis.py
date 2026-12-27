@@ -58,13 +58,18 @@ def dump(data):
 
 
 def read(path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return yaml.load(
+        path.read_text(encoding="utf-8"),
+        Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader),
+    )
 
 
 def save(path, text):
     require(not path.is_symlink(), "拒绝写入符号链接")
+    if path.is_file() and path.read_bytes() == text.encode("utf-8"):
+        return
     with tempfile.NamedTemporaryFile(
-        dir=path.parent, mode="w", encoding="utf-8", delete=False
+        dir=path.parent, mode="w", encoding="utf-8", newline="\n", delete=False
     ) as f:
         f.write(text)
     os.replace(f.name, path)
@@ -239,14 +244,83 @@ def plan(cfg, audit=None):
     return [dict(heading=s, han=v, status="建议") for (s, _), v in zip(labels, counts)]
 
 
-def scan(base, cfg, paths, accept=False):
+def intact(path, snapshot):
+    """Only reuse outputs belonging to the last successful scan."""
+    expected = snapshot.get("outputs", {}).get(path.name)
+    return bool(
+        expected
+        and not path.is_symlink()
+        and path.is_file()
+        and fingerprint(path) == expected
+    )
+
+
+def parser_versions():
+    from importlib.metadata import PackageNotFoundError, version
+
+    versions = {"python": sys.version}
+    for name in (
+        "PyYAML",
+        "python-docx",
+        "lxml",
+        "openpyxl",
+        "pdfplumber",
+        "pdfminer.six",
+    ):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            pass
+    return versions
+
+
+def verify_quotes(sid, path, anchors):
+    """Check each referenced page once, including multiple anchors on the same page."""
+    pages = {}
+    for at, quote in anchors:
+        page = re.match(r"p([0-9]+)", at)
+        pages.setdefault(int(page[1]) if page else None, []).append(
+            (at, quote.casefold())
+        )
+    for page, pending in pages.items():
+        for loc, text in lines(path, page):
+            text = text.casefold()
+            pending = [
+                (at, q)
+                for at, q in pending
+                if not ((loc == at or loc.startswith(at + ":")) and q in text)
+            ]
+            if not pending:
+                break
+        if pending:
+            raise ValueError(f"{sid} {pending[0][0]} 未找到证据短句，请复核")
+
+
+def scan(base, cfg, paths, accept=False, *, full=False):
     out = base / "generated"
     require(not out.is_symlink(), "拒绝写入重定向目录")
     out.mkdir(exist_ok=True)
     prev = out / "snapshot.yaml"
+    require(not prev.is_symlink(), "拒绝读取链接快照")
     before = read(prev) if prev.is_file() else {}
     sig = signatures(base, cfg, paths)
     profile = cfg["project"]
+    versions = {
+        k: (sig[k], p.name, profile["sources"][k]["kind"]) for k, p in paths.items()
+    }
+    keys = {
+        "engine": writing.digest([sig["engine"], sig["schemas"], parser_versions()])
+    }
+    old_keys = {} if full else before.get("cache", {})
+    if keys["engine"] != old_keys.get("engine"):
+        old_keys = {}
+
+    def reuse(key, dependencies, *files):
+        keys[key] = writing.digest(dependencies)
+        return keys[key] == old_keys.get(key) and all(
+            intact(out / f, before) for f in files
+        )
+
     template = {
         k: p for k, p in paths.items() if profile["sources"][k]["kind"] == "rule"
     }
@@ -273,20 +347,29 @@ def scan(base, cfg, paths, accept=False):
             )
         if origins[key]["versions"] != rule_versions:
             pending.add(key)
-    result = parse_all(
-        template, profile["degree"], cfg["decisions"], profile["degree_type"]
-    )
-    for key in sorted(pending):
-        result["decisions"].pop(key, None)
-        result["active"].pop(key, None)
-        result["conflicts"][key] = [c for c in result["candidates"] if c["key"] == key]
-        result["issues"].append(
-            f"{key} 规范来源变化，旧决定暂停，核对后更新依据与 source_hashes"
+    rule_inputs = [
+        [(k, versions[k]) for k in template],
+        profile["degree"],
+        profile["degree_type"],
+        cfg["decisions"],
+        origins,
+    ]
+    if reuse("rules", rule_inputs, "school-rules.yaml"):
+        result = read(out / "school-rules.yaml")
+    else:
+        result = parse_all(
+            template, profile["degree"], cfg["decisions"], profile["degree_type"]
         )
+        for key in sorted(pending):
+            result["decisions"].pop(key, None)
+            result["active"].pop(key, None)
+            result["conflicts"][key] = [
+                c for c in result["candidates"] if c["key"] == key
+            ]
+            result["issues"].append(
+                f"{key} 规范来源变化，旧决定暂停，核对后更新依据与 source_hashes"
+            )
     validate("school-rules", result)
-    index = {
-        sid: index_file(p, profile["sources"][sid]["kind"]) for sid, p in paths.items()
-    }
     changes = [
         k
         for k in set(before.get("sources", {})) | set(paths)
@@ -314,40 +397,77 @@ def scan(base, cfg, paths, accept=False):
             accept,
             "来源已变化，已生成 pending-changes.yaml。核查模板、证据、人工决定和数据列后，用 scan --accept-changes 接受。",
         )
-    for item in cfg["research"]["items"]:
-        for anchor in item.get("evidence", []):
-            sid = anchor["source"]
-            loc = anchor["at"]
-            require(
-                any(
-                    (k == loc or k.startswith(loc + ":"))
-                    and anchor["quote"].casefold() in s.casefold()
-                    for k, s in lines(
-                        paths[sid],
-                        int(re.match("p([0-9]+)", loc)[1])
-                        if re.match("p([0-9]+)", loc)
-                        else None,
-                    )
-                ),
-                f"{sid} {loc} 未找到证据短句，请复核",
-            )
-    works = cfg["research"]["items"]
-    rows = calculate(paths, cfg["metrics"], works)
-    shared = {s for s in paths if sum(s in x["sources"] for x in works) > 1}
-    unassigned = [r for r in rows if r["source"] in shared and not r["item"]]
-    usable = [r for r in rows if r["source"] not in shared or r["item"]]
-    audit = (
-        inspect(base.parent / profile["manuscript"], result["active"], profile)
-        if profile["manuscript"]
+    prior_index = (
+        read(out / "index.yaml")
+        if old_keys and intact(out / "index.yaml", before)
         else {}
     )
+    index = {}
+    for sid, p in paths.items():
+        if reuse("index:" + sid, versions[sid]) and sid in prior_index:
+            index[sid] = prior_index[sid]
+        else:
+            index[sid] = index_file(p, profile["sources"][sid]["kind"])
+    works = cfg["research"]["items"]
+    anchors = {}
+    for work in works:
+        for a in work.get("evidence", []):
+            anchors.setdefault(a["source"], []).append((a["at"], a["quote"]))
+    for sid, quotes in anchors.items():
+        if not reuse("quotes:" + sid, [versions[sid], quotes]):
+            verify_quotes(sid, paths[sid], quotes)
+
+    tables = {t["source"]: versions[t["source"]] for t in cfg["metrics"]["tables"]}
+    owners = [(x["id"], x["sources"], x["title"], x["methods"]) for x in works]
+    if reuse(
+        "metrics", [tables, cfg["metrics"], owners], "summary.yaml", "comparisons.tsv"
+    ):
+        previous = read(out / "summary.yaml")
+        metrics = {
+            k: previous[k]
+            for k in ("best", "distributions", "unassigned_count", "non_improvements")
+        }
+        totals = {k: previous["counts"][k] for k in ("observations", "checked_deltas")}
+        rows = None
+    else:
+        rows = calculate(paths, cfg["metrics"], works)
+        shared = {s for s in paths if sum(s in x["sources"] for x in works) > 1}
+        usable = [r for r in rows if r["source"] not in shared or r["item"]]
+        totals = dict(
+            observations=len(rows),
+            checked_deltas=sum(r["reported_checked"] for r in rows),
+        )
+        metrics = dict(
+            best=best(usable),
+            distributions=distributions(usable),
+            unassigned_count=len(rows) - len(usable),
+            non_improvements=[r for r in usable if Decimal(r["improvement"]) <= 0],
+        )
     manuscript = base.parent / profile["manuscript"] if profile["manuscript"] else None
-    checks = writing.inspect(cfg, sig, manuscript)
+    draft = [sig.get("manuscript"), profile["manuscript"]]
+    audit_inputs = [
+        draft,
+        result["active"],
+        profile.get("body_start"),
+        profile["target_han"],
+    ]
+    if reuse("audit", audit_inputs, "audit.yaml"):
+        audit = read(out / "audit.yaml")
+    else:
+        audit = inspect(manuscript, result["active"], profile) if manuscript else {}
+    studies = {
+        sid: version for sid, version in versions.items() if version[2] == "study"
+    }
+    check_inputs = [draft, studies, works, cfg["metrics"], cfg.get("writing")]
+    if reuse("writing", check_inputs, "consistency.yaml"):
+        checks = read(out / "consistency.yaml")
+    else:
+        checks = writing.inspect(cfg, sig, manuscript)
     outline = plan(cfg, audit)
     warnings = list(result["issues"]) + cfg["research"]["warnings"]
-    if unassigned:
+    if metrics["unassigned_count"]:
         warnings.append(
-            f"共享来源有 {len(unassigned)} 项归属不明，已排除出写作统计。"
+            f"共享来源有 {metrics['unassigned_count']} 项归属不明，已排除出写作统计。"
             "请在 metrics.yaml 指定 item 或 columns.item，详见 comparisons.tsv。"
         )
     if any(not c.get("source_hashes") for c in cfg["decisions"].values()):
@@ -380,17 +500,12 @@ def scan(base, cfg, paths, accept=False):
         "conflicts": len(result["conflicts"]),
         "sources": len(index),
         "research_items": len(cfg["research"]["items"]),
-        "observations": len(rows),
-        "checked_deltas": sum(r["reported_checked"] for r in rows),
+        **totals,
     }
-    highlights = best(usable)
     summary = {
         "counts": stats,
         "warnings": warnings,
-        "best": highlights,
-        "distributions": distributions(usable),
-        "unassigned_count": len(unassigned),
-        "non_improvements": [r for r in usable if Decimal(r["improvement"]) <= 0],
+        **metrics,
         "outline": outline,
     }
     require(sig == signatures(base, cfg, paths), "扫描期间源文件发生修改，请重试")
@@ -399,6 +514,7 @@ def scan(base, cfg, paths, accept=False):
         "sources": {k: sig[k] for k in paths},
         "rules": result["active"],
         "decision_origins": origins,
+        "cache": keys,
     }
     outputs = {
         "index.yaml": index,
@@ -409,13 +525,21 @@ def scan(base, cfg, paths, accept=False):
     }
     for name, val in outputs.items():
         save(out / name, dump(val))
-    save(out / "comparisons.tsv", tabulate(rows))
+    if rows is not None:
+        save(out / "comparisons.tsv", tabulate(rows))
+    else:
+        require(
+            intact(out / "comparisons.tsv", before), "扫描期间复算明细发生修改，请重试"
+        )
     save(out / "report.md", report(profile, summary, result, audit, index, checks))
     if before and changes:
         save(
             out / "last-changes.yaml", dump({"sources": sorted(changes), "rules": diff})
         )
     (out / "pending-changes.yaml").unlink(missing_ok=True)
+    snapshot["outputs"] = {
+        name: fingerprint(out / name) for name in (*outputs, "comparisons.tsv")
+    }
     save(prev, dump(snapshot))
     return summary
 
@@ -546,16 +670,46 @@ def report(p, summary, rule, audit, index, checks):
     return "\n".join(text) + "\n"
 
 
-def context(base, cfg, paths, task, item=None):
+def context(base, cfg, paths, task, item=None, *, section=None, full=False):
     out = base / "generated"
+    snapshot = out / "snapshot.yaml"
     require(
-        (out / "snapshot.yaml").is_file()
-        and not out.is_symlink()
-        and read(out / "snapshot.yaml")["signatures"] == signatures(base, cfg, paths),
-        "输入或配置变化，请先 scan",
+        not out.is_symlink() and snapshot.is_file() and not snapshot.is_symlink(),
+        "缺少有效快照，请先 scan",
     )
-    r = read(out / "school-rules.yaml")
-    summary = read(out / "summary.yaml")
+    state = read(snapshot)
+    require(
+        state["signatures"] == signatures(base, cfg, paths), "输入或配置变化，请先 scan"
+    )
+
+    def generated(name):
+        path = out / name
+        require(intact(path, state), f"{name} 缺失或已变化，请先 scan")
+        return read(path)
+
+    focus = None
+    if section is not None:
+        require(
+            not full
+            and task
+            in (
+                "polish",
+                "chapter",
+                "methods",
+                "results",
+                "introduction",
+                "literature",
+            ),
+            "--section 仅用于局部写作，不与 --full 合用",
+        )
+        focus = writing.Section(cfg.get("writing", {}), section, item)
+        item = focus.item
+    r = generated("school-rules.yaml")
+    summary = generated("summary.yaml")
+    if task != "polish" or full:
+        require(
+            intact(out / "comparisons.tsv", state), "复算明细缺失或已变化，请先 scan"
+        )
     kinds = TOPICS[task]
 
     def scoped(d):
@@ -565,6 +719,28 @@ def context(base, cfg, paths, task, item=None):
     works = [x for x in cfg["research"]["items"] if not item or x["id"] == item]
     if item:
         require(works, "没有该研究 ID")
+    if task == "polish" and not full:
+        # Expression only. Keep local vocabulary and warnings, never supply new factual claims.
+        result = dict(
+            task=task,
+            project={"title": project["title"], "preferences": project["preferences"]},
+            rules=scoped(r["active"]),
+            conflicts=scoped(r["conflicts"]),
+            warnings=summary["warnings"],
+            research=[dict(id=w["id"], terms=w.get("terms", [])) for w in works],
+        )
+        if focus:
+            result["section"] = section
+        if "writing" in cfg:
+            audit = generated("consistency.yaml")
+            result["writing"] = writing.vocabulary(cfg["writing"], item, focus)
+            pending = sum(bool(row["reason"]) for row in audit["checks"])
+            if pending or audit["warnings"]:
+                result["check_notice"] = (
+                    f"全项目 {pending} 条论点待核，{len(audit['warnings'])} 条提示。"
+                    "涉及论断或术语冲突时查 context consistency。"
+                )
+        return result
     domains = sorted(
         {x["type"] for x in works} | set(project["domains"] if not item else [])
     )
@@ -647,11 +823,33 @@ def context(base, cfg, paths, task, item=None):
         "revision",
         "consistency",
     ):
-        result["audit"] = read(out / "audit.yaml")
+        result["audit"] = generated("audit.yaml")
     if "writing" in cfg and task not in ("format", "ideas"):
         result["writing"] = writing.select(
-            cfg["writing"], read(out / "consistency.yaml"), task, item
+            cfg["writing"], generated("consistency.yaml"), task, item, focus
         )
+    if focus:
+        result["section"] = section
+        # Notes have no structured section binding. Keep explicit prerequisites instead.
+        result.pop("notes")
+        uses = {
+            writing.section_key(label)
+            for ch in result["writing"].get("chapters", [])
+            for label in ch.get("uses", [])
+        }
+        result["sections"] = [
+            row
+            for row in result["sections"]
+            if focus.matches(row["name"]) or writing.section_key(row["name"]) in uses
+        ]
+        if "outline" in result:
+            result["outline"] = [
+                row
+                for row in result["outline"]
+                if focus.matches(row["heading"])
+                or writing.section_key(row["heading"]) == focus.key.split(".")[0]
+                or row["heading"] == works[0]["title"]
+            ]
     if task == "revision":
         manuscript = project.get("manuscript")
         result["feedback"] = writing.feedback(
@@ -677,13 +875,19 @@ def cli():
             default=[],
             choices=list(DOMAINS) if key == "domain" else None,
         )
-    sub.add_parser("scan").add_argument("--accept-changes", action="store_true")
+    scanp = sub.add_parser("scan")
+    scanp.add_argument("--accept-changes", action="store_true")
+    scanp.add_argument(
+        "--full", action="store_true", help="忽略复用结果，完整解析并复算"
+    )
     sub.add_parser("writing", help="创建可选的论文论证与修订记录").add_argument(
         "--init", action="store_true", required=True
     )
     ctx = sub.add_parser("context")
     ctx.add_argument("task", choices=TOPICS)
     ctx.add_argument("--item")
+    ctx.add_argument("--section", help="按写作记录限定章节，例如 3.3")
+    ctx.add_argument("--full", action="store_true", help="polish 取原版完整项目上下文")
     ideas = sub.add_parser("ideas", help="建立检索计划或核对并渲染研究设想，不联网")
     ideas.add_argument("--init", action="store_true")
     ideas.add_argument("--item")
@@ -730,9 +934,27 @@ def cli():
         save(output, report_text)
         print(output)
     elif args.cmd == "context":
-        print(dump(context(base, cfg, paths, args.task, args.item)))
+        print(
+            dump(
+                context(
+                    base,
+                    cfg,
+                    paths,
+                    args.task,
+                    args.item,
+                    section=args.section,
+                    full=args.full,
+                )
+            )
+        )
     else:
-        result = scan(base, cfg, paths, getattr(args, "accept_changes", False))
+        result = scan(
+            base,
+            cfg,
+            paths,
+            getattr(args, "accept_changes", False),
+            full=getattr(args, "full", False),
+        )
         print(dump(result["counts"]))
         print(base / "generated/report.md")
 
@@ -740,5 +962,9 @@ def cli():
 if __name__ == "__main__":
     try:
         cli()
+    except ModuleNotFoundError as e:
+        sys.exit(
+            f"此步骤需 {e.name}，请在当前 Python 环境安装 requirements.txt 中的相应依赖。"
+        )
     except (ValueError, KeyError, OSError, yaml.YAMLError, ArithmeticError) as e:
         sys.exit("未完成核查。" + str(e))

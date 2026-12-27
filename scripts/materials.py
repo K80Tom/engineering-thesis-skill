@@ -6,11 +6,6 @@ import re
 import unicodedata
 from pathlib import Path
 
-import pdfplumber
-from docx import Document
-from docx.oxml.ns import qn
-from openpyxl import load_workbook
-
 
 def fingerprint(path):
     with open(path, "rb") as f:
@@ -24,6 +19,8 @@ def clean(s):
 def read_table(p, *, with_formats=False):
     p = Path(p)
     if p.suffix.lower() == ".xlsx":
+        from openpyxl import load_workbook
+
         book = load_workbook(p, read_only=True, data_only=True)
         try:
             for sheet in book:
@@ -49,6 +46,8 @@ def lines(p, page_number=None):
     p = Path(p)
     ext = p.suffix.lower()
     if ext == ".docx":
+        from docx import Document
+
         doc = Document(p)
         for i, para in enumerate(doc.paragraphs, 1):
             if para.text.strip():
@@ -57,6 +56,8 @@ def lines(p, page_number=None):
             for j, r in enumerate(t.rows, 1):
                 yield f"T{i}R{j}", " | ".join(c.text.strip() for c in r.cells)
     elif ext == ".pdf":
+        import pdfplumber
+
         with pdfplumber.open(p) as pdf:
             for i, page in enumerate(pdf.pages, 1):
                 if page_number is not None and i != page_number:
@@ -79,6 +80,8 @@ def lines(p, page_number=None):
 
 
 def properties(nodes):
+    from docx.oxml.ns import qn
+
     # Resolve base styles, direct paragraph formatting, then representative run properties.
     result = {}
     for el in nodes:
@@ -113,6 +116,8 @@ def properties(nodes):
 
 
 def describe(para):
+    from docx.oxml.ns import qn
+
     styles = []
     style = para.style
     seen = set()
@@ -131,6 +136,8 @@ def describe(para):
 
 
 def layout(path):
+    from docx import Document
+
     doc = Document(path)
     sections = []
     for i, s in enumerate(doc.sections, 1):

@@ -49,6 +49,7 @@ REPO = RUNTIME | {
     "README.md",
     "tests/test_thesis.py",
     "tests/test_writing.py",
+    "tests/test_lightweight.py",
     "tests/writing-evals.md",
     "tools/package.py",
     ".github/workflows/release.yml",

@@ -2,7 +2,7 @@
 
 ## 运行环境
 
-脚本需要 Python 3.11+ 和 requirements.txt。优先使用用户已有环境。可用独立环境 `~/.local/share/engineering-thesis-skill/venv/bin/python`，Windows 则用对应环境的 python.exe。将 K 设为本 Skill 的根目录，P 设为独立的论文目录，PY 设为 Python 解释器。CLI 可用 `--help` 查看参数。未满足依赖且无法安装时手工按下列步骤核对，说明已做和未做的检查。
+仅改来稿无需运行脚本。项目工具使用 Python 3.11+，纯文本和 CSV 只需 PyYAML 与 jsonschema。处理 Word、PDF 或 Excel 再加载相应解析库，完整依赖见 requirements.txt。优先沿用已有环境，如 `~/.local/share/engineering-thesis-skill/venv/bin/python`。K 为本 Skill 的根目录，P 为独立论文目录，PY 为解释器。缺少依赖仍可手工核对，说明检查范围。
 
 ```sh
 "$PY" "$K/scripts/thesis.py" --project "$P" init --template "$P/模板.docx" --source "$P/研究材料.pdf" --degree 硕士 --domain algorithm
@@ -25,7 +25,9 @@
 
 对 Word 读取实际段落、表格、样式继承、代表文本片段和各节尺寸。PDF 使用文本层。对照摘要、正文、图表、公式、文献、盲审等原条款，特别复核跨行内容、表内规则、学位类别、年份、示例封面、扫描件和条件例外。T 行指表格行，P 为顶层段落序号，p 为 PDF 物理页。脚本仅覆盖常见中文表达，主动补查正文、图示及脚注中未解析的要求，保留原文位置。未知项不可继承其他项目值。出现相互矛盾的明确要求时暂停该项，按适用范围、权威性和修订时间核实。建议性文字只当提示。Word 观测值与书面规则分开比较。
 
-每次 scan 都会重新读入人工文件。来源增删或内容变化先生成 pending-changes.yaml，核对受影响的文字、样式、项目决定和实验列后，才可用 `scan --accept-changes`。该操作只更新派生文件。源文件依旧保留。若本次检查失败，以报错为准，不能继续沿用陈旧报告。
+每次 `scan` 读取配置并核对内容指纹。来源索引和证据按文件复用，规则、复算表、主稿检查和写作检查分别按依赖更新。改进度无需重解 PDF。换数据表、指标口径或归属时整组复算，保留跨表查重与反例。解析工具变化或派生文件损坏时重建相应结果。定稿用 `scan --full` 强制重查。
+
+来源增删或内容变化先生成 pending-changes.yaml，核对受影响的文字、样式、项目决定和实验列后，才可用 `scan --accept-changes`。`--full` 也遵守此流程。只更新派生文件。若检查失败，以报错为准，不能沿用陈旧报告。
 
 新增规则决定时，在 value、basis 旁加 source_hashes，按来源 ID 填写 index.yaml 中核实过的 sha256。对应文件变化后旧决定暂停。旧配置缺此字段可继续读取，首次核实后补上指纹。缺少绑定时，任一学校来源增删或变化都会暂停旧决定。否定、例外和学位类别不明时逐条看原文，不能把“不得双面”改写为学校要求双面。原稿章节和已有目录优先于脚本的篇幅建议。
 

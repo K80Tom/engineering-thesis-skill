@@ -25,7 +25,7 @@
 
 ## 安装与验证
 
-需要能使用本地 Skill 的 Codex 和 **Python 3.11 或更高版本**。下方以 Python 3.12 为例。首次配置需要下载依赖。
+只需改一句话或润色来稿时，装好 Skill 文件夹即可。建档、解析文件和复算需要 **Python 3.11 或更高版本**。下方以 Python 3.12 为例。
 
 ### 1. 放好 Skill 文件夹
 
@@ -40,7 +40,7 @@
 
 ### 2. 安装依赖并自检
 
-按系统展开一项，在终端逐行执行。如果第一行显示的 Python 版本低于 3.11，请先安装新版。命令会为这个 Skill 创建独立的 Python 环境。
+按系统展开一项，在终端逐行执行。命令会为这个 Skill 创建独立环境。纯文本和 CSV 项目只需安装 `"PyYAML>=6.0.2,<7" "jsonschema>=4.20,<5"`。以下命令安装完整依赖，Word、PDF、Excel 解析库会按文件类型加载。
 
 <details>
 <summary><strong>macOS / Linux · 终端</strong></summary>
@@ -74,7 +74,7 @@ py -3.12 -m venv "$V"
 
 看见 `init`、`scan`、`context`、`ideas`、`writing` 五个命令，说明脚本可以启动。在 Codex CLI 或 IDE 扩展里输入 `$` 查找 `engineering-thesis-skill`，或在技能列表中选择「工科学位论文写作」。如未出现，检查文件夹是否多套了一层，再重启 Codex。
 
-**已有项目升级**　保留原目录与配置，替换工具后运行一次 `scan`。旧命令与五份基础配置继续可用。需要跨会话保存论点与文献时再创建写作记录。如有材料变化，先核对影响范围。
+**已有项目升级**　保留原目录与配置，替换工具后运行一次 `scan` 即可。无需重新 `init` 或补建写作记录。依赖旧版完整润色字段的脚本，请改用 `context polish --full`。
 
 ## 第一次使用
 
@@ -103,11 +103,19 @@ $engineering-thesis-skill
 
 ## 工作流程
 
-下图展示从准备材料到答辩的常见顺序。已有主稿可以直接从核查开始，已有目录可以直接指定章节。
+用自然语言说需求即可。助手按任务决定哪些材料需要读取。
+
+| 你可以这样说 | 助手怎样取材 |
+| --- | --- |
+| “只压缩这段，保留引文和限定条件。” | 用来稿直接修改，无需打开项目或运行脚本 |
+| “统一成项目里的术语。” | `context polish` 读取表达相关的约束、术语、符号和风险提示 |
+| “接着 3.2 写 3.3 的实验分析。” | `context results --section 3.3` 根据[写作记录](references/consistency.md)筛选，保留该项研究的条件、证据、反例与局限。缺少明确关联时核对后沿用 `--item ID` |
+| “提交前完整复核一遍。” | `scan --full` 强制重解材料，再按任务检查全文数据、引用与格式 |
 
 ```mermaid
 flowchart TD
-    A["指定论文目录和本次任务"] --> B["读取学校规范与已有研究"]
+    A["说明这次要做什么"] -->|仅修改来稿| M["直接交付修改稿"]
+    A -->|使用项目| B["按任务读取规范与研究"]
     B --> C["核对适用规则、冲突和证据位置"]
     C --> D{"这次需要什么？"}
     D -->|写作| E["确定章节目标，起草一节"]
@@ -214,7 +222,7 @@ flowchart TD
 
 1. **识别来源。** 学校模板和规范标为 `R1`、`R2`，研究材料标为 `S1`、`S2`。主稿单独登记，避免混用模板范文和学生成果。
 2. **提取与核实。** 脚本定位常见条款和样式，助手对照学位类型、年份与原文。两份规范对摘要字数有冲突时，先列出两处依据，暂停使用冲突字段，核实后记录采用哪条规则及原因。
-3. **按任务取用。** `context abstract` 取摘要和关键词规则，`context results` 取实验依据、指标和未改善项。传入 `--item` 可限定一项研究。个人字数目标与学校要求分开保存。
+3. **按任务取用。** `context abstract` 取摘要和关键词规则，`context results` 取实验依据、指标和未改善项。传入 `--item` 可限定一项研究。章节筛选 `--section` 限于 `chapter`、`methods`、`results`、`polish`、`introduction` 和 `literature`。个人字数目标与学校要求分开保存。
 4. **材料变化后复查。** 更换模板或研究材料后运行 `scan`。先查看变更记录和受影响的证据，核实后才用 `scan --accept-changes` 接受新版本。换一所学校时，为新论文另建目录。
 
 ### 一次请求经过哪些模块
@@ -264,7 +272,7 @@ engineering-thesis-skill/
 | 2 · 写作与专业指南 | [项目](references/project.md) · [写作](references/writing.md) · [证据](references/evidence.md) · [审稿](references/review.md) · [研究拓展](references/innovation.md) · [Word](references/word.md) | 按当前任务组合专业指南，指导助手解读材料、组织论证和处理缺失信息 |
 | 3 · 项目调度 | [thesis.py](scripts/thesis.py) · [schemas/](schemas/) | 以 `--project` 指向独立项目，校验配置和来源，执行 `init`、`scan`、`context`、`writing` 或 `ideas` |
 | 4 · 本地处理 | [materials](scripts/materials.py) · [rules](scripts/rules.py) · [evidence](scripts/evidence.py) · [audit](scripts/audit.py) · [innovation](scripts/innovation.py) · [word_patch](scripts/word_patch.py) | 读取、计算、检查和生成文件。`word_patch.py` 单独调用，常规扫描不会替换主稿 |
-| 5 · 测试与发布 | [示例](examples/) · [基础测试](tests/test_thesis.py) · [写作记录测试](tests/test_writing.py) · [行为评测](tests/writing-evals.md) · [打包](tools/package.py) · [流水线](.github/workflows/release.yml) | 用虚构材料做回归测试，按清单生成 ZIP 和校验文件，与学生的论文项目隔离 |
+| 5 · 测试与发布 | [示例](examples/) · [基础测试](tests/test_thesis.py) · [写作记录测试](tests/test_writing.py) · [轻量化测试](tests/test_lightweight.py) · [行为评测](tests/writing-evals.md) · [打包](tools/package.py) · [流水线](.github/workflows/release.yml) | 用虚构材料做回归测试，按清单生成 ZIP 和校验文件，与学生的论文项目隔离 |
 
 <details>
 <summary><strong>命令速查 · 从功能定位到代码</strong></summary>
@@ -274,13 +282,14 @@ engineering-thesis-skill/
 | 子命令 | 用途 |
 | --- | --- |
 | `init` | 新建一次项目配置并完成首次扫描，尚未整理的研究条目保持为空 |
-| `scan` | 重读配置与来源，复核证据、计算指标、检查主稿，更新派生报告 |
+| `scan`、`scan --full` | 校验文件内容指纹，按依赖复用已验证的结果。加 `--full` 完整复核，两种方式均保留来源变化确认 |
 | `context outline` | 读取已确认的章节安排或按研究条目生成的初步建议 |
 | `context abstract`、`context methods`、`context results` | 分别准备摘要、方法和结果所需的规则及证据 |
 | `context citations`、`context format`、`context review`、`context defense` | 分别准备引用检查、格式检查、通读和答辩材料 |
 | `context argument`、`context chapter` | [全文论证](references/writing/argument.md)和[小论文转章节](references/writing/chapter.md) |
 | `context introduction`、`context literature` | [绪论、检索与研究现状](references/writing/literature.md)，与创新探索独立 |
-| `context polish`、`context conclusion` | [局部中文改写](references/writing/style.md)、[摘要与总结](references/writing/summary.md) |
+| `context polish`、`context polish --full` | [局部中文改写](references/writing/style.md)默认精简。加 `--full` 恢复原有字段，不能同时按章节筛选 |
+| `context conclusion` | [总结与展望](references/writing/summary.md) |
 | `writing --init` | 创建可选写作记录，不覆盖旧记录 |
 | `context consistency`、`context revision` | 证据与术语复查、导师批注及修订意见 |
 | `context ideas` | 读取用于探索的已有研究，可加 `--item ID` 限定范围 |
@@ -312,6 +321,7 @@ engineering-thesis-skill/
 | `writing.yaml`、`generated/consistency.yaml` | 可选写作记忆和可再生成的核查结果，配置示例见[记录指南](references/consistency.md) |
 | `generated/report.md`、`generated/school-rules.yaml` | 项目核查报告、学校条款、适用规则与冲突 |
 | `generated/comparisons.tsv`、`generated/audit.yaml` | 逐行实验复算结果与主稿检查结果 |
+| `generated/snapshot.yaml` | 最近一次成功扫描的输入版本、依赖和结果指纹。更新进度无需重新解析所有原文件，修改数据或口径会触发整组复算 |
 | `ideas.yaml`、`generated/ideas.md` | 可选的检索记录、候选设想与验证计划，和已完成成果分开管理 |
 
 `generated/` 里的文件会重新生成。已确认的决定和进度应记在项目配置里，避免下次扫描时丢失。

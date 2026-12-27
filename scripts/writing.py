@@ -2,11 +2,11 @@
 
 import hashlib
 import json
+import re
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
-
-from lxml import etree as ET
 
 from citations import doi_key
 from materials import clean, lines
@@ -181,12 +181,105 @@ def inspect(cfg, signatures, manuscript):
     return dict(checks=checks, warnings=warnings, term_hits=hits)
 
 
-def select(w, audit, task, item):
+def section_key(label):
+    """Use an explicit number, or the exact normalized title for unnumbered sections."""
+    label = unicodedata.normalize("NFKC", label).strip()
+    number = re.match(r"^(?:第\s*)?(\d+(?:\.\d+)*)(?=\s|[章节、:]|$)", label)
+    if number:
+        return number[1]
+    chapter = re.match(
+        r"^第([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])章",
+        label,
+    )
+    if chapter:
+        digits = "零一二三四五六七八九"
+        tens, sep, ones = chapter[1].partition("十")
+        if sep:
+            return str(10 * digits.index(tens or "一") + digits.index(ones or "零"))
+        return str(digits.index(tens))
+    return label
+
+
+class Section:
+    """Resolve only explicit question, claim and chapter links. Never infer from order."""
+
+    def __init__(self, w, label, item):
+        self.key = section_key(label)
+        require(self.key, "章节不能为空")
+        linked = {
+            r["question"]
+            for r in w.get("chapters", [])
+            if r.get("question") and self.matches(r["section"])
+        }
+        linked.update(
+            c["question"]
+            for c in w.get("claims", [])
+            if any(map(self.matches, c["sections"]))
+        )
+        questions = [
+            q
+            for q in w.get("questions", [])
+            if q["id"] in linked or any(map(self.matches, q.get("sections", [])))
+        ]
+        owners = {q["item"] for q in questions}
+        require(
+            owners, "章节未关联研究。请核对章节，或去掉 --section，按 --item ID 取材"
+        )
+        require(not item or item in owners, "章节与指定研究不匹配")
+        require(
+            item or len(owners) == 1,
+            "章节关联多项研究，请分别指定 --item ID 或使用完整上下文",
+        )
+        self.item = item or next(iter(owners))
+        self.questions = {q["id"] for q in questions if q["item"] == self.item}
+
+    def matches(self, label):
+        candidate = section_key(label)
+        return candidate == self.key or (
+            self.key[0].isdigit() and candidate.startswith(self.key + ".")
+        )
+
+    def covers_symbol(self, scope):
+        # Free text can name multiple chapters. Filter only unambiguous numeric scopes.
+        if not re.fullmatch(r"第?[一二三四五六七八九十\d.]+[章节]?", scope.strip()):
+            return True
+        key = section_key(scope)
+        return (
+            not re.fullmatch(r"\d+(?:\.\d+)*", self.key)
+            or not re.fullmatch(r"\d+(?:\.\d+)*", key)
+            or self.matches(key)
+            or self.key.startswith(key + ".")
+        )
+
+
+def vocabulary(w, item, focus=None):
+    return {
+        k: [
+            t
+            for t in w.get(k, [])
+            if (not item or not t.get("items") or item in t["items"])
+            and (not focus or k != "symbols" or focus.covers_symbol(t["scope"]))
+        ]
+        for k in ("terms", "symbols")
+    }
+
+
+def select(w, audit, task, item, focus=None):
     """Scope writing context. Keep proposed claims and review notes out of normal drafts."""
     view = {}
-    q = [row for row in w.get("questions", []) if not item or row["item"] == item]
+    q = [
+        row
+        for row in w.get("questions", [])
+        if (not item or row["item"] == item)
+        and (not focus or row["id"] in focus.questions)
+    ]
     qids = {row["id"] for row in q}
-    claims = [c for c in w.get("claims", []) if c["question"] in qids]
+    claims = [
+        c
+        for c in w.get("claims", [])
+        if c["question"] in qids
+        and (not focus or not c["sections"] or any(map(focus.matches, c["sections"])))
+    ]
     ids = {c["id"] for c in claims}
     checks = [c for c in audit["checks"] if c["id"] in ids]
     usable = {c["id"] for c in checks if not c["reason"]}
@@ -198,14 +291,12 @@ def select(w, audit, task, item):
             if not item or item in (r["left"], r["right"])
         ]
         view["chapters"] = [
-            ch for ch in w.get("chapters", []) if not item or ch.get("question") in qids
+            ch
+            for ch in w.get("chapters", [])
+            if (not item or ch.get("question") in qids)
+            and (not focus or focus.matches(ch["section"]))
         ]
-        for k in ("terms", "symbols"):
-            view[k] = [
-                t
-                for t in w.get(k, [])
-                if not item or not t.get("items") or item in t["items"]
-            ]
+        view.update(vocabulary(w, item, focus))
         view["checked_claims"] = [
             {k: v for k, v in c.items() if k != "checked"}
             for c in claims
@@ -269,6 +360,8 @@ def feedback(path):
     """Read standard Word comment anchors and revision counts without changing the package."""
     if not path or Path(path).suffix.lower() != ".docx":
         return {"status": "没有 DOCX 主稿，按用户提供的评阅意见核对"}
+    from lxml import etree as ET
+
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     parser = ET.XMLParser(resolve_entities=False, no_network=True)
     with ZipFile(path) as z:

@@ -3,7 +3,6 @@
 import re
 from pathlib import Path
 
-from docx import Document
 from citations import inspect_citations
 from materials import clean, describe, lines
 
@@ -28,6 +27,8 @@ def limits(v, span):
 def inspect(path, rules, profile):
     data = []
     if Path(path).suffix.lower() == ".docx":
+        from docx import Document
+
         for i, p in enumerate(Document(path).paragraphs, 1):
             if p.text.strip() and not re.match(r"(?i)^(toc|目录)", p.style.name):
                 data.append((f"P{i}", p.text.strip(), p))
